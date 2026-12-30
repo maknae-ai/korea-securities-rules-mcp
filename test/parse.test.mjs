@@ -72,3 +72,9 @@ test("발췌와 HTML", () => {
   assert.match(snippet("가나다\n상장 수수료는 얼마\n라", "상장수수료"), /수수료/);
   assert.equal(toText("a &lt;b&gt;&nbsp;c<br/>d"), "a <b> c\nd");
 });
+
+test("협회 방화벽이 막은 글을 규정으로 읽지 않는다", async () => {
+  const { blocked } = await import("../src/kofia.js");
+  assert.equal(blocked(Buffer.from("<h2> KOFIA web-firewall security policies that are contrary to the request / response has been blocked. </h2>")), true);
+  assert.equal(blocked(Buffer.from("<html>제1조(목적)</html>")), false);
+});

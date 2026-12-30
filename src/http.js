@@ -2,21 +2,22 @@
 const UA = "korea-securities-rules-mcp (+local MCP server)";
 const GAP_MS = 150;
 const LANES = 3;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class Site {
-  constructor(base) {
+  constructor(base, { lanes = LANES, gap = GAP_MS } = {}) {
+    this.gap = gap;
     this.base = base;
     this.cookies = new Map();
-    this.lanes = Array(LANES).fill(Promise.resolve());
+    this.lanes = Array(lanes).fill(Promise.resolve());
     this.next = 0;
   }
 
   /** 빈 줄에 세워 실행한다. 여러 단계가 한 묶음인 일(첨부 받기)은 통째로 넣고, alone 이면 저희끼리는 한 번에 하나만 돈다. */
   queue(job, { alone = false } = {}) {
-    const lane = alone ? 0 : (this.next = (this.next + 1) % LANES);
+    const lane = alone ? 0 : (this.next = (this.next + 1) % this.lanes.length);
     const run = this.lanes[lane].then(job);
-    this.lanes[lane] = run.catch(() => {}).then(() => sleep(GAP_MS));
+    this.lanes[lane] = run.catch(() => {}).then(() => sleep(this.gap));
     return run;
   }
 

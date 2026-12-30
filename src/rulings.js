@@ -41,8 +41,8 @@ export async function findRulings({ query, limit = 10 }) {
   return out.join("\n");
 }
 
-/** 합친 칸이 되풀이된 줄('| 회답 | 같은 글 | 같은 글 |')은 한 번만. */
-export const once = (s) => s.split("\n").map((l) => (l.startsWith("| ") ? `| ${l.slice(2, -2).split(" | ").filter((c) => c.trim()).filter((c, i, a) => c !== a[i - 1]).join(" | ")} |` : l)).join("\n");
+/** 합친 칸이 되풀이된 줄('| 회답 | 같은 글 | 같은 글 |')은 한 번만. 담당자 이름과 전화번호 줄은 뺀다. */
+export const once = (s) => s.split("\n").filter((l) => !/^\|.*(?:담당자|연락처)/.test(l)).map((l) => (l.startsWith("| ") ? `| ${l.slice(2, -2).split(" | ").filter((c) => c.trim()).filter((c, i, a) => c !== a[i - 1]).join(" | ")} |` : l)).join("\n");
 const plain = (s) => unescape(s.replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, "\n").replace(/<[^>]+>/g, "")).split("\n").map(squash).filter(Boolean).join("\n");
 export function parse(page) {
   const body = page.replace(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, ""), got = {};

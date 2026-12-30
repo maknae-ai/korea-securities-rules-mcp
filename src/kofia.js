@@ -1,14 +1,25 @@
 // 금융투자협회 법규정보시스템(law.kofia.or.kr).
-import { Site } from "./http.js";
+import { Site, sleep } from "./http.js";
 import { squash, toText, unescape } from "./html.js";
 import { hwpText } from "./hwp.js";
 
-const site = new Site("https://law.kofia.or.kr");
+const site = new Site("https://law.kofia.or.kr", { lanes: 1, gap: 300 });
+/** 협회 방화벽은 가끔 요청을 막으면서 정상(200)으로 답한다. 그 글을 규정으로 읽지 않게 여기서 가려낸다. 조금 쉬었다 두 번까지만 다시 부른다. */
+export const blocked = (buf) => buf.length < 3000 && /web-firewall|has been blocked/i.test(buf.toString("utf8"));
+async function get(path) {
+  for (const rest of [3000, 8000, 0]) {
+    const buf = await site.request(path);
+    if (!blocked(buf)) return buf;
+    if (rest) await sleep(rest);
+  }
+  throw new Error("협회 사이트의 방화벽이 요청을 막음. 잠시 뒤 다시 할 것");
+}
+const html = async (path) => (await get(path)).toString("utf8");
 let index;
 
 /** 현행 규정 나무 → 이름: {seq, history}. */
 async function tree() {
-  const s = await site.text("/service/law/lawCurrentPartTree.do"), out = new Map();
+  const s = await html("/service/law/lawCurrentPartTree.do"), out = new Map();
   for (const m of s.matchAll(/var (tree\d+) =\s*new WebFXTreeItem\('([^']+)'/g)) {
     const a = new RegExp(`${m[1]}\\.action="javascript:gotoLawList\\(([^)]*)\\)`).exec(s)?.[1].split(",").map((x) => x.trim().replace(/^'|'$/g, ""));
     if (a?.length > 10 && /^\d+$/.test(a[10])) out.set(squash(unescape(m[2])), { seq: a[0], history: a[10] });
@@ -92,14 +103,15 @@ export const fetchRule = (title) =>
     const at = index.get(title);
     if (!at) throw new Error(`금융투자협회 현행 규정에서 '${title}'을(를) 찾지 못함`);
     const url = `/service/law/lawFullScreen.do?seq=${at.seq}&historySeq=${at.history}`;
-    const page = await site.text(`${url}&key=`);
+    const page = await html(`${url}&key=`);
+    if (!page.includes(at.seq) || page.length < 3000) throw new Error(`'${title}' 화면이 비어 있음`);
     const day = /(\d{4}-\d{2}-\d{2})/.exec(page)?.[1] ?? null;
     let got;
     if (page.includes(`/download.do?gubun=101&seq=${at.history}`)) {
-      got = await hwpText(await site.request(`/download.do?gubun=101&seq=${at.history}`), { cells: false });
+      got = await hwpText(await get(`/download.do?gubun=101&seq=${at.history}`), { cells: false });
     } else {
       // 전문 파일이 없는 규정이 있다. 그 주소를 부르면 응답이 오지 않으므로 화면 본문을 읽는다
-      got = { text: toText(await site.text(`/service/law/lawFullScreenContent.do?seq=${at.seq}&historySeq=${at.history}`)), warnings: [] };
+      got = { text: toText(await html(`/service/law/lawFullScreenContent.do?seq=${at.seq}&historySeq=${at.history}`)), warnings: [] };
     }
     const articles = split(got.text);
     if (!articles.length) throw new Error(`'${title}' 본문이 비어 있음`);

@@ -9,7 +9,7 @@ import * as fsc from "./fsc.js";
 import * as fss from "./fss.js";
 import RULES from "../data/rules.json" with { type: "json" };
 
-const SCHEMA = 1;
+const SCHEMA = 2;
 const DIR = process.env.RULES_CACHE_DIR || path.join(os.homedir(), ".cache", "korea-securities-rules-mcp");
 const memory = new Map(), pending = new Map();
 
