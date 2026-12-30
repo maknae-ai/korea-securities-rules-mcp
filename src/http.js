@@ -21,7 +21,7 @@ export class Site {
   }
 
   /** 한 건 요청. 전송이 중간에 끊기거나 잠깐 막히면(429·5xx) 다시 부른다. queue 안에서만 쓴다. */
-  async request(path, form, { referer, tries = 4 } = {}) {
+  async request(path, form, { referer, tries = 4, timeout = 60_000 } = {}) {
     let last;
     for (let i = 0; i < tries; i++) {
       if (i) await sleep(800 * 2 ** (i - 1));
@@ -33,7 +33,7 @@ export class Site {
           method: form ? "POST" : "GET",
           body: form ? new URLSearchParams(form) : undefined,
           headers,
-          signal: AbortSignal.timeout(60_000),
+          signal: AbortSignal.timeout(timeout),
         });
         for (const c of r.headers.getSetCookie()) {
           const m = /^([^=;]+)=([^;]*)/.exec(c);

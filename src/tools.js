@@ -1,4 +1,4 @@
-import { TITLES, annex, articleKey, issuer, pick, resolve, rule, search, snippet, today, upcoming } from "./store.js";
+import { FSS_TITLES, TITLES, annex, articleKey, choose, guide, issuer, pick, resolve, rule, search, setting, snippet, today, upcoming } from "./store.js";
 import PROCEDURES from "../data/procedures.json" with { type: "json" };
 
 const PAGE = 30_000; // 한 번에 주는 글자 수
@@ -21,7 +21,13 @@ function page(text, offset) {
 }
 
 export async function findRules({ query, rule: name, limit = 10 }) {
-  const titles = name ? [resolve(name)] : TITLES;
+  const wait = [];
+  let titles = name ? [resolve(name)] : TITLES;
+  if (!name && (await setting())?.fss)
+    for (const t of FSS_TITLES) {
+      const { doc, why } = await guide(t);
+      doc ? (titles = [...titles, t]) : wait.push(`${t}(${why.split("(")[0].split(":")[0]})`);
+    }
   const { rows, missing, failed, stale } = await search(query, titles);
   const out = rows.slice(0, limit).map((r, i) => {
     const s = snippet(r.text, query);
@@ -30,8 +36,36 @@ export async function findRules({ query, rule: name, limit = 10 }) {
   if (!out.length) out.push("맞는 조문을 찾지 못함. 낱말을 줄이거나 바꿔 볼 것. 규정에 없다는 뜻은 아님.");
   else out.push("", `모두 ${rows.length}곳 중 ${Math.min(limit, rows.length)}곳. 발췌이므로 인용하기 전에 read_rule 로 전문을 읽을 것.`);
   if (missing.length) out.push(`⚠ 어느 조문에도 없는 낱말: ${missing.join(", ")}`);
+  if (wait.length) out.push(`⚠ 아직 찾아보지 못한 금융감독원 자료: ${wait.join(", ")}`);
   if (failed.length) out.push(`⚠ 받지 못해 찾아보지 않은 규정: ${failed.join(" / ")}`);
   if (stale.length) out.push(`⚠ 오늘 받지 못해 전에 받은 자료로 찾은 규정: ${stale.join(", ")}`);
+  return out.join("\n");
+}
+
+export const ASK = `아직 규정을 받지 않은 컴퓨터임. 답을 짐작하지 말고, 먼저 아래 글을 사용자에게 그대로 보여 주고 고르게 할 것. 사용자가 고르기 전에는 setup 을 부르지 않는다. 고르면 setup 을 부르고, 끝나면 처음 질문에 이어서 답한다.
+
+처음 한 번만 여쭤봅니다. **규정 원문을 이 컴퓨터에 받아 둘까요?**
+이 컴퓨터가 각 기관 홈페이지에서 직접 받아 여기에만 보관합니다.
+
+1. **기본** — 거래소·금융투자협회·금융위원회 규정 ${TITLES.length}건 (10~20초)
+2. **금감원 자료까지** — 기본에 더해 ${FSS_TITLES.join(", ")} (뒤에서 3~5분 받고, 그동안 기본 규정은 바로 쓸 수 있습니다)
+
+금감원은 홈페이지 자료를 영리 목적이 아닌 개인적 이용에 한해 자유롭게 쓰게 하고, 허락 없는 복제와 배포는 금지합니다. 회사 업무로 써도 되는지는 정책에 나와 있지 않습니다.`;
+
+/** 받아 둔 적이 없으면 일을 하기 전에 먼저 묻게 한다. */
+export const afterSetup = (job) => async (args) => ((await setting()) ? job(args) : ASK);
+
+export async function setup({ choice }) {
+  const all = choice === "금감원 자료까지", t0 = Date.now();
+  await choose(all);
+  const got = await Promise.allSettled(TITLES.map(rule)), bad = TITLES.filter((_, i) => got[i].status === "rejected");
+  const out = [`기본 규정 ${TITLES.length - bad.length}/${TITLES.length}건을 받음(${Math.max(1, Math.round((Date.now() - t0) / 1000))}초).`];
+  if (bad.length) out.push(`⚠ 받지 못한 규정: ${bad.join(", ")}. 물을 때 다시 받음`);
+  if (all) {
+    const s = await Promise.all(FSS_TITLES.map(guide)), left = FSS_TITLES.filter((_, i) => !s[i].doc);
+    out.push(left.length ? `금융감독원 자료 ${left.length}건은 뒤에서 받는 중. 3~5분 걸리며, 클로드를 닫으면 멈췄다가 다음에 이어 받음.` : `금융감독원 자료 ${FSS_TITLES.length}건도 준비됨.`);
+  }
+  out.push("이제 사용자의 처음 질문에 이어서 답할 것. 질문이 없었으면 무엇을 물어볼 수 있는지 한두 가지 예를 들 것.");
   return out.join("\n");
 }
 

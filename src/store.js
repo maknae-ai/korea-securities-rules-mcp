@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import * as krx from "./krx.js";
 import * as kofia from "./kofia.js";
 import * as fsc from "./fsc.js";
+import * as fss from "./fss.js";
 import RULES from "../data/rules.json" with { type: "json" };
 
 const SCHEMA = 1;
@@ -13,17 +14,20 @@ const DIR = process.env.RULES_CACHE_DIR || path.join(os.homedir(), ".cache", "ko
 const memory = new Map(), pending = new Map();
 
 export const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
-export const TITLES = Object.values(RULES).flatMap(Object.keys);
-export const issuer = (title) => (title in RULES.krx ? "한국거래소" : title in RULES.kofia ? "금융투자협회" : "금융위원회 고시");
+export const TITLES = [RULES.krx, RULES.kofia, RULES.fsc].flatMap(Object.keys);
+export const FSS_TITLES = Object.keys(RULES.fss);
+const EVERY = [...TITLES, ...FSS_TITLES];
+export const issuer = (title) => (title in RULES.krx ? "한국거래소" : title in RULES.kofia ? "금융투자협회" : title in RULES.fss ? "금융감독원" : "금융위원회 고시");
 
 /** 한국 날짜가 바뀌면 다시 받는다(시행일에 맞춰 판이 바뀐다). 받지 못하면 지난 것을 주고 stale 로 알린다. */
-async function cached(key, load) {
-  const file = path.join(DIR, `${createHash("sha256").update(`${SCHEMA}|${key}`).digest("hex").slice(0, 24)}.json`);
+const fileOf = (key) => path.join(DIR, `${createHash("sha256").update(`${SCHEMA}|${key}`).digest("hex").slice(0, 24)}.json`);
+async function cached(key, load, { ready = false, keep = false } = {}) {
+  const file = fileOf(key);
   let old = memory.get(key);
   if (!old) {
     try { old = JSON.parse(await fs.readFile(file, "utf8")); } catch { /* 처음 */ }
   }
-  if (old?.day === today()) return memory.set(key, old), old.doc;
+  if (old && (keep || old.day === today())) return memory.set(key, old), old.doc;
   if (!pending.has(key))
     pending.set(key, (async () => {
       try {
@@ -43,10 +47,39 @@ async function cached(key, load) {
         pending.delete(key);
       }
     })());
-  return pending.get(key);
+  const job = pending.get(key);
+  if (!ready) return job;
+  job.catch((e) => failure.set(key, e.message));
+  return old?.doc; // 받는 동안 전에 받은 것을 준다. 처음이면 없다
+}
+const failure = new Map();
+
+// ── 처음 한 번 묻기 ─────────────────────────────────────────
+const CHOICE = path.join(DIR, "setup.json");
+let choice; // {fss: 금감원 자료도 받을지}
+export async function setting() {
+  if (choice) return choice;
+  if (process.env.RULES_SETUP) return (choice = { fss: process.env.RULES_SETUP === "all" });
+  try { return (choice = JSON.parse(await fs.readFile(CHOICE, "utf8"))); } catch { return null; }
+}
+export async function choose(fssToo) {
+  choice = { fss: fssToo, day: today() };
+  await fs.mkdir(DIR, { recursive: true });
+  await fs.writeFile(CHOICE, JSON.stringify(choice));
+  return choice;
 }
 
-export const rule = (title) => cached(title, () => {
+/** 금감원 자료는 받는 데 몇 분이 걸려 기다리지 않는다. 준비됐으면 글을, 아니면 까닭을 준다. */
+export async function guide(title) {
+  if (!(await setting())?.fss) return { why: "금융감독원 자료는 받지 않기로 한 상태임. 사용자가 원하면 setup 으로 받을 수 있음" };
+  const doc = await cached(title, () => fss.fetchRule(title, { today: today(), keep: (key, load) => cached(key, load, { keep: true }) }), { ready: true });
+  if (doc) return { doc };
+  const e = failure.get(title);
+  failure.delete(title);
+  return { why: e ? `받지 못함: ${e}. 다음에 물을 때 다시 받음` : "지금 받는 중임(처음 한 번은 3~5분 걸림). 잠시 뒤 다시 물을 것" };
+}
+
+export const rule = (title) => title in RULES.fss ? guide(title).then(({ doc, why }) => doc ?? Promise.reject(new Error(`${title}: ${why}`))) : cached(title, () => {
   if (title in RULES.krx) return krx.fetchRule(title);
   if (title in RULES.fsc) return fsc.fetchRule(title);
   kofia.refresh();
@@ -64,9 +97,9 @@ export function resolve(name) {
   const q = bare(name);
   for (const group of Object.values(RULES))
     for (const [title, alias] of Object.entries(group)) if ([title, ...alias].some((x) => bare(x) === q)) return title;
-  const hits = TITLES.filter((t) => bare(t).includes(q));
+  const hits = EVERY.filter((t) => bare(t).includes(q));
   if (hits.length === 1) return hits[0];
-  throw new Error(hits.length ? `'${name}'에 맞는 규정이 여럿임: ${hits.join(", ")}` : `'${name}'은(는) 이 서버에 없는 규정임. 있는 규정: ${TITLES.join(", ")}`);
+  throw new Error(hits.length ? `'${name}'에 맞는 규정이 여럿임: ${hits.join(", ")}` : `'${name}'은(는) 이 서버에 없는 규정임. 있는 규정: ${EVERY.join(", ")}`);
 }
 
 /** '제44조'·'44조의2'·'제2-15조'·'별표 10'·'별지 1' → 비교용 이름. */
@@ -74,7 +107,7 @@ export function articleKey(s) {
   const x = s.replace(/\s+/g, "");
   let m = /^\[?(별표|별지)제?(\d+(?:-\d+)?(?:의\d+)?)/.exec(x);
   if (m) return `${m[1]} ${m[2]}`;
-  m = /^제?(\d+(?:-\d+)?)(?:조(의\d+)?|(의\d+)?$)/.exec(x);
+  m = /^제?(\d+(?:-\d+){0,2})(?:조(의\d+)?|(의\d+)?$)/.exec(x);
   return m ? `제${m[1]}조${m[2] ?? m[3] ?? ""}` : s.trim();
 }
 const baseId = (id) => id.replace(/ \(\d+\)$/, "");

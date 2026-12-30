@@ -224,3 +224,16 @@ export async function hwpText(raw, { cells = true } = {}) {
   }
   return { text, warnings };
 }
+
+/** PDF → [{no: 쪽, text}]. */
+export async function pdfPages(raw) {
+  const r = await kordoc(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength), { images: false });
+  if (!r.success) throw new Error(`PDF 를 읽지 못함: ${r.error ?? "알 수 없는 형식"}`);
+  const pages = new Map();
+  for (const b of r.blocks) {
+    if (b.type === "image") continue;
+    const no = b.pageNumber ?? 0, text = blockLines([b], "", new Map()).join("\n");
+    if (text.trim()) pages.set(no, `${pages.has(no) ? `${pages.get(no)}\n` : ""}${text}`);
+  }
+  return [...pages].map(([no, text]) => ({ no, text }));
+}

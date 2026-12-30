@@ -2,15 +2,15 @@
 import { annex, articleKey, pick, rule, upcoming } from "./store.js";
 import RULES from "../data/rules.json" with { type: "json" };
 
-const KNOWN = Object.values(RULES).flatMap((g) => Object.entries(g)).flatMap(([title, alias]) => [title, ...alias].map((name) => ({ name, title })))
+const KNOWN = Object.values(RULES).flatMap((g) => Object.entries(g)).filter(([t]) => !(t in RULES.fss) || t.endsWith("작성기준")).flatMap(([title, alias]) => [title, ...alias].map((name) => ({ name, title })))
   .sort((a, b) => b.name.length - a.name.length)
   .map(({ name, title }) => ({ title, re: new RegExp(name.split("").map((c) => (/\s/.test(c) ? "\\s*" : c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join(""), "g") }));
-const NEXT = "(?=[」』\\s:]*(?:제\\s*\\d+(?:-\\d+)?\\s*조|별표|별지|부칙))"; // 규정 이름 바로 뒤에는 조문이 온다
+const NEXT = "(?=[」』\\s:]*(?:제\\s*\\d+(?:-\\d+){0,2}\\s*조|별표|별지|부칙))"; // 규정 이름 바로 뒤에는 조문이 온다
 const OTHER = new RegExp(`[가-힣ㆍ·]+(?:\\s[가-힣ㆍ·]+){0,8}?\\s?(?:법률|법|시행령|시행규칙|규정|세칙|고시|규칙|규약|정관)${NEXT}`, "g");
 // 앞에 나온 규정에 이어 읽는 말: '같은 규정 시행세칙' · '시행세칙 별표 14' · '상장규정 제52조'
 const SHORT = new RegExp(`(?:같은|동|위)\\s*(?:규정\\s*시행세칙|시행세칙|세칙|규정)|(?:상장|공시|업무)규정(?:\\s*시행세칙)?${NEXT}|(?:규정\\s*시행세칙|시행세칙|세칙|규정)${NEXT}`, "g");
 const NO = "조(?:의\\s?\\d+(?!\\s*(?:년|개월|일|주|%|억|만|호|항|회|차|배)))?";
-const REF = new RegExp(`부칙\\s*[<(〈]?\\s*(?:규정\\s*)?제\\s*\\d+\\s*호(?:[^>)〉\\n]{0,20}[>)〉])?(?:\\s*제\\s*\\d+\\s*${NO})?|제\\s*\\d+(?:-\\d+)?\\s*${NO}|별표\\s*\\d+(?:의\\s*\\d+)?|별지\\s*제?\\s*\\d+(?:-\\d+)?\\s*호?`, "g");
+const REF = new RegExp(`부칙\\s*[<(〈]?\\s*(?:규정\\s*)?제\\s*\\d+\\s*호(?:[^>)〉\\n]{0,20}[>)〉])?(?:\\s*제\\s*\\d+\\s*${NO})?|제\\s*\\d+(?:-\\d+){0,2}\\s*${NO}|별표\\s*\\d+(?:의\\s*\\d+)?|별지\\s*제?\\s*\\d+(?:-\\d+)?\\s*호?`, "g");
 const BLOCK = /^[ \t]*>[ \t]*[“"](.{10,})[”"][.\s]*$/gm; // 인용 문단 한 줄 — 안에 따옴표가 또 들 수 있다
 const QUOTE = /[“"]([^“”"\n]{10,})[”"]/g;
 const bare = (s) => s.normalize("NFKC").replace(/[ㆍ․‧・]/g, "·").replace(/[\s*_`"'“”„‘’]/g, "");

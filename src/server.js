@@ -3,8 +3,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { serve } from "./remote.js";
-import { TITLES } from "./store.js";
-import { LAW_NOTE, findRules, procedure, readRule } from "./tools.js";
+import { FSS_TITLES, TITLES } from "./store.js";
+import { LAW_NOTE, afterSetup, findRules, procedure, readRule, setup } from "./tools.js";
 import { checkCitations } from "./cite.js";
 import { saveReview } from "./render.js";
 import REVIEW from "../data/review.md";
@@ -23,14 +23,21 @@ const reply = (job) => async (args) => {
 const REMOTE_REVIEW = REVIEW.replace("아래 틀을 지켜야 save_review 가 문서로 만든다.", "아래 틀을 지킨다.").replace(/^3\. save_review 로 .*$/m, "3. 검토서 전문을 채팅에 쓴다. 문서를 만들 수 있는 환경이고 사용자가 원하면 문서로도 만들어 준다.");
 
 export function create({ remote = false } = {}) {
-  const guide = remote ? REMOTE_REVIEW : REVIEW;
+  const guide = remote ? REMOTE_REVIEW : REVIEW, gate = remote ? (job) => job : afterSetup;
   const server = new McpServer({ name: pkg.name, title: "막내 규정 찾기", version: pkg.version, websiteUrl: "https://maknae.ai.kr" }, {
-    instructions: `한국거래소·금융투자협회 규정과 금융위원회 「증권의 발행 및 공시 등에 관한 규정」, 「금융투자업규정」의 현행 원문을 찾아 읽는 서버. 있는 규정: ${TITLES.join(", ")}.
+    instructions: `한국거래소·금융투자협회 규정과 금융위원회 「증권의 발행 및 공시 등에 관한 규정」, 「금융투자업규정」의 현행 원문을 찾아 읽는 서버. 있는 규정: ${TITLES.join(", ")}.${remote ? "" : ` 사용자가 고르면 금융감독원 자료(${FSS_TITLES.join(", ")})도 있다. 처음 쓰는 컴퓨터에서는 도구가 규정 대신 사용자에게 물어볼 글을 준다. 그때는 그 글을 그대로 보여 주고 답을 기다린다.`}
 발행·상장 업무 전반을 물으면 procedure 로 관련 조문을 모으고, 특정 내용을 물으면 find_rules 로 찾은 뒤 read_rule 로 전문을 읽는다.
 숫자·기한·요건은 read_rule 로 읽은 글만 근거로 답하고 규정 이름·조문 번호·판(시행일)을 함께 적는다. ⚠ 표시는 사용자에게 전한다.
 검토서·검토 의견·검토 보고를 써 달라고 하면 먼저 review_guide 를 읽고 그 짜임대로 쓴 뒤 check_citations 로 인용을 대조${remote ? "한다" : "하고 save_review 로 문서를 저장한다"}.
 ${LAW_NOTE}`,
   });
+  if (!remote) server.registerTool("setup", {
+    title: "규정 받아 두기",
+    description: "규정 원문을 사용자 컴퓨터에 받아 둔다. 처음 한 번, 사용자가 무엇을 받을지 고른 뒤에만 부른다. 나중에 금감원 자료를 더 받거나 빼 달라고 할 때도 쓴다.",
+    inputSchema: { choice: z.enum(["기본", "금감원 자료까지"]).describe("사용자가 고른 것") },
+    annotations: { title: "규정 받아 두기", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, reply(setup));
+
   server.registerTool("find_rules", {
     title: "규정 찾기",
     description: "거래소·금융투자협회 규정, 금융위 발행공시규정과 금융투자업규정의 조문과 별표를 낱말로 찾는다. 규정에 쓰일 낱말로 적는다(예: '추가상장 수수료', '의무보유 제3자 배정'). 별표는 읽은 적이 없으면 제목만 찾는다.",
@@ -40,7 +47,7 @@ ${LAW_NOTE}`,
       limit: z.number().int().min(1).max(30).optional().describe("결과 수(기본 10)"),
     },
     annotations: { title: "규정 찾기", ...annotations },
-  }, reply(findRules));
+  }, reply(gate(findRules)));
 
   server.registerTool("read_rule", {
     title: "조문·별표 읽기",
@@ -51,7 +58,7 @@ ${LAW_NOTE}`,
       offset: z.number().int().min(0).optional().describe("긴 글을 이어 읽을 위치"),
     },
     annotations: { title: "조문·별표 읽기", ...annotations },
-  }, reply(readRule));
+  }, reply(gate(readRule)));
 
   server.registerTool("procedure", {
     title: "절차별 관련 조문",
@@ -61,7 +68,7 @@ ${LAW_NOTE}`,
       market: z.enum(["코스피", "코스닥"]).optional().describe("상장 시장"),
     },
     annotations: { title: "절차별 관련 조문", ...annotations },
-  }, reply(procedure));
+  }, reply(gate(procedure)));
 
   server.registerTool("review_guide", {
     title: "규정 검토서 쓰는 법",
@@ -75,7 +82,7 @@ ${LAW_NOTE}`,
     description: "다 쓴 글을 통째로 받아, 이 서버에 있는 규정의 조문 번호가 실제로 있는지와 큰따옴표로 옮긴 글이 원문과 같은지 대조한다. 법률·시행령 조문은 대조하지 않는다. 글을 줄이거나 나누지 말고 전부 넣는다.",
     inputSchema: { text: z.string().describe("대조할 글 전체") },
     annotations: { title: "인용 대조", ...annotations },
-  }, reply(checkCitations));
+  }, reply(gate(checkCitations)));
 
   if (!remote) server.registerTool("save_review", {
     title: "검토서 문서로 저장",
@@ -97,5 +104,8 @@ ${LAW_NOTE}`,
 }
 
 const port = process.argv.includes("--http") ? Number(process.argv[process.argv.indexOf("--http") + 1] || 8790) : 0;
-if (port) serve(() => create({ remote: true }), port);
+if (port) {
+  process.env.RULES_SETUP = "basic"; // 원격은 우리가 받아 건네는 방식이라 금융감독원 자료를 싣지 않는다
+  serve(() => create({ remote: true }), port);
+}
 else await create().connect(new StdioServerTransport());
