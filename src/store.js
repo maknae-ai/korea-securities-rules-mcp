@@ -53,6 +53,8 @@ async function cached(key, load, { ready = false, keep = false } = {}) {
   return old?.doc; // 받는 동안 전에 받은 것을 준다. 처음이면 없다
 }
 const failure = new Map();
+/** 하루 보관하는 그 밖의 자료(회신사례). */
+export const daily = (key, load) => cached(key, load);
 
 // ── 처음 한 번 묻기 ─────────────────────────────────────────
 const CHOICE = path.join(DIR, "setup.json");

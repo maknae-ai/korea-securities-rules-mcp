@@ -7,6 +7,7 @@ import { FSS_TITLES, TITLES } from "./store.js";
 import { LAW_NOTE, afterSetup, findRules, procedure, readRule, setup } from "./tools.js";
 import { checkCitations } from "./cite.js";
 import { saveReview } from "./render.js";
+import { findRulings, readRuling } from "./rulings.js";
 import REVIEW from "../data/review.md";
 import pkg from "../package.json" with { type: "json" };
 
@@ -27,7 +28,7 @@ export function create({ remote = false } = {}) {
   const server = new McpServer({ name: pkg.name, title: "막내 규정 찾기", version: pkg.version, websiteUrl: "https://maknae.ai.kr" }, {
     instructions: `한국거래소·금융투자협회 규정과 금융위원회 「증권의 발행 및 공시 등에 관한 규정」, 「금융투자업규정」의 현행 원문을 찾아 읽는 서버. 있는 규정: ${TITLES.join(", ")}.${remote ? "" : ` 사용자가 고르면 금융감독원 자료(${FSS_TITLES.join(", ")})도 있다. 처음 쓰는 컴퓨터에서는 도구가 규정 대신 사용자에게 물어볼 글을 준다. 그때는 그 글을 그대로 보여 주고 답을 기다린다.`}
 발행·상장 업무 전반을 물으면 procedure 로 관련 조문을 모으고, 특정 내용을 물으면 find_rules 로 찾은 뒤 read_rule 로 전문을 읽는다.
-숫자·기한·요건은 read_rule 로 읽은 글만 근거로 답하고 규정 이름·조문 번호·판(시행일)을 함께 적는다. ⚠ 표시는 사용자에게 전한다.
+${remote ? "" : "조문만으로 갈리지 않는 물음은 find_rulings 로 금융위·금감원이 답한 적이 있는지 찾는다. 회신은 조문보다 앞설 수 없고, 회신일 뒤에 바뀐 조문이 있으면 조문을 따른다.\n"}숫자·기한·요건은 read_rule 로 읽은 글만 근거로 답하고 규정 이름·조문 번호·판(시행일)을 함께 적는다. ⚠ 표시는 사용자에게 전한다.
 검토서·검토 의견·검토 보고를 써 달라고 하면 먼저 review_guide 를 읽고 그 짜임대로 쓴 뒤 check_citations 로 인용을 대조${remote ? "한다" : "하고 save_review 로 문서를 저장한다"}.
 ${LAW_NOTE}`,
   });
@@ -59,6 +60,22 @@ ${LAW_NOTE}`,
     },
     annotations: { title: "조문·별표 읽기", ...annotations },
   }, reply(gate(readRule)));
+
+  if (!remote) {
+    server.registerTool("find_rulings", {
+      title: "금융위·금감원 회신 찾기",
+      description: "금융위원회와 금융감독원이 실제 질의에 답한 법령해석과 비조치의견서를 제목과 본문에서 찾는다. '이렇게 해도 되나'처럼 조문만으로 갈리지 않는 물음에, 조문을 읽은 뒤 쓴다. 낱말은 짧게 적는다(예: '전환사채 전매제한').",
+      inputSchema: { query: z.string().describe("찾을 낱말 한두 개"), limit: z.number().int().min(1).max(30).optional().describe("결과 수(기본 10)") },
+      annotations: { title: "금융위·금감원 회신 찾기", ...annotations },
+    }, reply(gate(findRulings)));
+
+    server.registerTool("read_ruling", {
+      title: "회신 읽기",
+      description: "법령해석이나 비조치의견서 한 건의 질의요지, 회답, 이유를 읽는다. 회신일과 전제한 사실을 함께 전한다.",
+      inputSchema: { id: z.string().describe("find_rulings 가 준 이름(예: '법령해석 4980')") },
+      annotations: { title: "회신 읽기", ...annotations },
+    }, reply(gate(readRuling)));
+  }
 
   server.registerTool("procedure", {
     title: "절차별 관련 조문",
