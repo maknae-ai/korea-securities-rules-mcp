@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { TITLES } from "./store.js";
+import { LAW_NOTE, findRules, procedure, readRule } from "./tools.js";
+import { checkCitations } from "./cite.js";
+import { saveReview } from "./render.js";
+import REVIEW from "../data/review.md";
+import pkg from "../package.json" with { type: "json" };
+
+const server = new McpServer({ name: pkg.name, title: "막내 규정 찾기", version: pkg.version, websiteUrl: "https://maknae.ai.kr" }, {
+  instructions: `한국거래소·금융투자협회 규정과 금융위원회 「증권의 발행 및 공시 등에 관한 규정」의 현행 원문을 찾아 읽는 서버. 있는 규정: ${TITLES.join(", ")}.
+발행·상장 업무 전반을 물으면 procedure 로 관련 조문을 모으고, 특정 내용을 물으면 find_rules 로 찾은 뒤 read_rule 로 전문을 읽는다.
+숫자·기한·요건은 read_rule 로 읽은 글만 근거로 답하고 규정 이름·조문 번호·판(시행일)을 함께 적는다. ⚠ 표시는 사용자에게 전한다.
+검토서·검토 의견·검토 보고를 써 달라고 하면 먼저 review_guide 를 읽고 그 짜임대로 쓴 뒤 check_citations 로 인용을 대조하고 save_review 로 문서를 저장한다.
+${LAW_NOTE}`,
+});
+const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+const reply = (job) => async (args) => {
+  try {
+    return { content: [{ type: "text", text: await job(args) }] };
+  } catch (e) {
+    return { isError: true, content: [{ type: "text", text: e.message }] };
+  }
+};
+
+server.registerTool("find_rules", {
+  title: "규정 찾기",
+  description: "거래소·금융투자협회 규정과 금융위 발행공시규정의 조문과 별표를 낱말로 찾는다. 규정에 쓰일 낱말로 적는다(예: '추가상장 수수료', '의무보유 제3자 배정'). 별표는 읽은 적이 없으면 제목만 찾는다.",
+  inputSchema: {
+    query: z.string().describe("찾을 낱말. 띄어 쓰면 모두 든 조문이 위로 온다"),
+    rule: z.string().optional().describe("한 규정 안에서만 찾을 때 규정 이름(예: '코스닥 상장규정')"),
+    limit: z.number().int().min(1).max(30).optional().describe("결과 수(기본 10)"),
+  },
+  annotations: { title: "규정 찾기", ...annotations },
+}, reply(findRules));
+
+server.registerTool("read_rule", {
+  title: "조문·별표 읽기",
+  description: "규정의 조문이나 별표 원문을 읽는다. 시행 전 개정이 그 조문을 바꾸면 바뀔 글도 함께 준다. article 을 빼면 목차를 준다.",
+  inputSchema: {
+    rule: z.string().describe("규정 이름. 줄여 써도 된다(예: '코스닥 상장규정 시행세칙', '인수업무규정')"),
+    article: z.string().optional().describe("조문이나 별표(예: '제44조', '제10조의2', '별표 14')"),
+    offset: z.number().int().min(0).optional().describe("긴 글을 이어 읽을 위치"),
+  },
+  annotations: { title: "조문·별표 읽기", ...annotations },
+}, reply(readRule));
+
+server.registerTool("procedure", {
+  title: "절차별 관련 조문",
+  description: "발행·상장 업무를 순서대로 나눠 단계마다 볼 조문을 모아 준다. 준비된 절차: 사모 전환사채(CB) 발행, 주주배정 유상증자, 제3자배정 유상증자, 기업공개(IPO), 무보증 공모회사채.",
+  inputSchema: {
+    procedure: z.string().optional().describe("절차 이름(예: 'CB', '주주배정 유상증자', 'IPO'). 빼면 목록"),
+    market: z.enum(["코스피", "코스닥"]).optional().describe("상장 시장"),
+  },
+  annotations: { title: "절차별 관련 조문", ...annotations },
+}, reply(procedure));
+
+server.registerTool("review_guide", {
+  title: "규정 검토서 쓰는 법",
+  description: "규정 검토서(검토 의견, 검토 보고, 규정상 되는지 따지는 문서)를 쓰기 전에 읽는다. 검토 순서, 문서 짜임, 인용 규칙을 준다. 짧은 질문에 답할 때는 쓰지 않는다.",
+  inputSchema: {},
+  annotations: { title: "규정 검토서 쓰는 법", ...annotations, openWorldHint: false },
+}, reply(async () => REVIEW));
+
+server.registerTool("check_citations", {
+  title: "인용 대조",
+  description: "다 쓴 글을 통째로 받아, 이 서버에 있는 규정의 조문 번호가 실제로 있는지와 큰따옴표로 옮긴 글이 원문과 같은지 대조한다. 법률·시행령 조문은 대조하지 않는다. 글을 줄이거나 나누지 말고 전부 넣는다.",
+  inputSchema: { text: z.string().describe("대조할 글 전체") },
+  annotations: { title: "인용 대조", ...annotations },
+}, reply(checkCitations));
+
+server.registerTool("save_review", {
+  title: "검토서 문서로 저장",
+  description: "다 쓰고 인용 대조까지 마친 규정 검토서를 디자인된 문서(HTML, 인쇄하면 A4 PDF)로 사용자 컴퓨터에 저장한다. 이미 있는 파일은 덮어쓰지 않는다.",
+  inputSchema: {
+    text: z.string().describe("검토서 전문(마크다운). '# 제목', '기준일: …', '## 1. 질의의 요지' 꼴"),
+    summary: z.array(z.string()).min(1).max(3).describe("맨 위 상자에 넣을 결론 1~3문장. 첫 문장이 가장 중요한 결론"),
+  },
+  annotations: { title: "검토서 문서로 저장", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+}, reply(saveReview));
+
+server.registerPrompt("review", {
+  title: "규정 검토서",
+  description: "상황을 적으면 관련 규정을 읽고 규정 검토서를 씁니다",
+  argsSchema: { question: z.string().describe("검토할 상황과 궁금한 점") },
+}, ({ question }) => ({ messages: [{ role: "user", content: { type: "text", text: `${REVIEW}\n\n위 방법대로 아래 사안의 규정 검토서를 써 주세요.\n\n${question}` } }] }));
+
+await server.connect(new StdioServerTransport());

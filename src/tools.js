@@ -1,0 +1,129 @@
+import { TITLES, annex, articleKey, issuer, pick, resolve, rule, search, snippet, today, upcoming } from "./store.js";
+import PROCEDURES from "../data/procedures.json" with { type: "json" };
+
+const PAGE = 30_000; // 한 번에 주는 글자 수
+const LAW_NOTE = "법률·시행령·판례와 그 밖의 고시는 이 서버에 없음. 법제처 MCP(https://www.law.go.kr/lawmcp)나 국가법령정보센터에서 원문을 확인할 것.";
+const same = (a, b) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
+
+/** 앞쪽 규정 정보 — 판·시행일·주의. */
+function header(title, doc) {
+  const out = [`■ ${title} (${issuer(title)}) — ${doc.version}`, `원문: ${doc.url}`];
+  if (doc.stale) out.push(`⚠ ${doc.stale}`);
+  if (doc.effective > today()) out.push(`⚠ 아직 시행 전인 판임(시행일 ${doc.effective})`);
+  for (const w of doc.warnings ?? []) out.push(`⚠ ${w}`);
+  for (const u of doc.upcoming ?? []) out.push(`⚠ 시행 전 개정이 있음: ${u.label}`);
+  return out;
+}
+function page(text, offset) {
+  if (offset >= text.length && offset > 0) return `이어지는 글이 없음(전체 ${text.length}자)`;
+  const cut = text.slice(offset, offset + PAGE), next = offset + cut.length;
+  return next < text.length ? `${cut}\n\n… 이어서 읽으려면 offset=${next} (전체 ${text.length}자)` : cut;
+}
+
+export async function findRules({ query, rule: name, limit = 10 }) {
+  const titles = name ? [resolve(name)] : TITLES;
+  const { rows, missing, failed, stale } = await search(query, titles);
+  const out = rows.slice(0, limit).map((r, i) => {
+    const s = snippet(r.text, query);
+    return `${i + 1}. ${r.title} ${r.annex ? `[${r.id}]` : r.id}${s ? `\n   ${s}` : ""}`;
+  });
+  if (!out.length) out.push("맞는 조문을 찾지 못함. 낱말을 줄이거나 바꿔 볼 것. 규정에 없다는 뜻은 아님.");
+  else out.push("", `모두 ${rows.length}곳 중 ${Math.min(limit, rows.length)}곳. 발췌이므로 인용하기 전에 read_rule 로 전문을 읽을 것.`);
+  if (missing.length) out.push(`⚠ 어느 조문에도 없는 낱말: ${missing.join(", ")}`);
+  if (failed.length) out.push(`⚠ 받지 못해 찾아보지 않은 규정: ${failed.join(" / ")}`);
+  if (stale.length) out.push(`⚠ 오늘 받지 못해 전에 받은 자료로 찾은 규정: ${stale.join(", ")}`);
+  return out.join("\n");
+}
+
+/** 이 조문을 다루는 최근 3년 부칙 — 본문 숫자와 지금 적용되는 숫자가 다를 수 있다(단계 적용·경과조치). */
+function addenda(doc, hits) {
+  const no = /^제\d+(?:-\d+)?조(?:의\d+)?/.exec(hits[0].id)?.[0];
+  if (!no) return [];
+  const cites = new RegExp(`(?:^|[^」\\d])${no}(?!의\\d)`), from = +today().slice(0, 4) - 3;
+  return doc.articles.filter((a) => a.where === "부칙" && +(/(\d{4})\.\s*\d/.exec(a.id)?.[1] ?? 0) >= from && cites.test(a.text.replace(/^제\d+조\([^)]*\)/gm, "")));
+}
+
+export async function readRule({ rule: name, article, offset = 0 }) {
+  const title = resolve(name), doc = await rule(title), head = header(title, doc);
+  if (!article) {
+    const toc = [];
+    let where = null;
+    for (const a of doc.articles) {
+      if (a.where !== where) toc.push(`[${(where = a.where) || "본문"}]`);
+      toc.push(a.id);
+    }
+    if (doc.annexes.length) toc.push("[별표]", ...doc.annexes.map((a) => `${a.id} ${a.title}`));
+    if (doc.articles.length > 3) return [...head, "", "목차 (읽을 조문을 article 로 지정할 것)", page(toc.join("\n"), offset)].join("\n");
+    return [...head, "", page(doc.articles.map((a) => a.text).join("\n\n"), offset)].join("\n");
+  }
+
+  const key = articleKey(article), attached = doc.annexes.find((a) => a.id === key);
+  if (attached) {
+    const got = await annex(title, doc, attached);
+    for (const w of [got.stale, ...got.warnings].filter(Boolean)) head.push(`⚠ ${w} — 원문 첨부와 대조할 것`);
+    const text = got.text.startsWith("[별표") ? got.text : `[${attached.id}] ${attached.title}\n${got.text}`;
+    return [...head, "", page(text, offset)].join("\n");
+  }
+  const hits = pick(doc, article);
+  if (!hits.length)
+    for (const u of doc.upcoming ?? []) {
+      const next = await upcoming(title, u.bookid), then = pick(next, article);
+      if (then.length) return [...header(title, next), "", page(then.map((x) => `${x.id}\n${x.text}`).join("\n\n"), offset)].join("\n");
+    }
+  if (!hits.length) throw new Error(`${title}에 '${article}'이(가) 없음. article 없이 부르면 목차를 볼 수 있음.`);
+  const text = hits.map((a) => `${a.where && a.where !== "부칙" ? `(${a.where})\n` : ""}${a.id}\n${a.text}`).join("\n\n");
+  // 금융투자협회 전문 파일의 경고는 뒤에 붙은 별표·별지에서 나온다
+  const out = [...head.filter((l) => !(doc.warnings ?? []).some((w) => l === `⚠ ${w}`) || /^별/.test(hits[0].where) || issuer(title) !== "금융투자협회"), "", page(text, offset)];
+  if (offset) return out.join("\n");
+
+  const add = addenda(doc, hits);
+  if (add.length) out.push("", `⚠ 이 조문을 다루는 부칙이 있음. 본문의 숫자·기한이 단계적으로 적용되거나 경과조치가 있을 수 있으니 답하기 전에 article 로 읽을 것: ${add.map((a) => a.id).join(" / ")}`);
+
+  // 시행 전 개정이 이 조문을 바꾸는지 견줘 준다
+  for (const u of doc.upcoming ?? []) {
+    try {
+      const next = await upcoming(title, u.bookid);
+      if (next.version === doc.version) throw new Error("시행 전 판을 열지 못함");
+      const then = pick(next, article), a = hits.map((x) => x.id + x.text).join(""), b = then.map((x) => x.id + x.text).join("");
+      if (same(a, b)) out.push("", `시행 전 개정(${u.label})은 이 조문을 바꾸지 않음.`);
+      else out.push("", `⚠ 시행 전 개정(${u.label})이 이 조문을 바꿈. ${u.date}부터:`, then.map((x) => `${x.id}\n${x.text}`).join("\n\n").slice(0, PAGE) || "(조문이 없어짐)");
+      const later = then.length ? addenda(next, then).filter((x) => !add.some((y) => y.id === x.id)) : [];
+      if (later.length) out.push(`⚠ 시행 전 개정의 부칙도 읽을 것: ${later.map((x) => x.id).join(" / ")}`);
+    } catch (e) {
+      out.push("", `⚠ 시행 전 개정(${u.label})이 이 조문을 바꾸는지 확인하지 못함: ${e.message}`);
+    }
+  }
+  const cited = [...new Set([...text.matchAll(/별표\s*(\d+(?:의\d+)?)/g)].map((m) => `별표 ${m[1]}`))].filter((id) => doc.annexes.some((a) => a.id === id));
+  if (cited.length) out.push("", `이 조문이 가리키는 별표(같은 규정에서 article 로 읽을 것): ${cited.join(", ")}`);
+  return out.join("\n");
+}
+
+const flat = (s) => s.replace(/\s+/g, "").toLowerCase();
+export async function procedure({ procedure: name, market }) {
+  const all = Object.entries(PROCEDURES);
+  const list = () => all.map(([, p]) => `- ${p.name}`).join("\n");
+  if (!name) return `준비된 절차\n${list()}`;
+  const q = flat(name);
+  const p = (all.find(([id, x]) => [id, x.name, ...x.aliases].some((y) => flat(y) === q)) ??
+    all.map((e) => [e, Math.max(0, ...e[1].aliases.filter((y) => q.includes(flat(y))).map((y) => y.length))]).filter(([, n]) => n).sort((a, b) => b[1] - a[1])[0]?.[0])?.[1];
+  if (!p) return `'${name}'에 맞는 절차가 없음. find_rules 로 찾아볼 것.\n준비된 절차\n${list()}`;
+  const m = !market ? null : /코스닥|kosdaq/i.test(market) ? "코스닥" : "유가";
+
+  const out = [`■ ${p.name}${m ? ` — ${m === "유가" ? "유가증권시장(코스피)" : "코스닥시장"}` : ""}`, "이 목록은 출발점이며 빠짐없는 점검표가 아님. 회사 상황에 따라 다른 조문이 더 걸릴 수 있음."];
+  let n = 0, laws = false;
+  for (const s of p.steps) {
+    const items = s.items.filter((i) => !m || !i.market || i.market === m);
+    if (!items.length) continue;
+    out.push("", `${++n}. ${s.step}`);
+    for (const i of items) {
+      if (i.law) out.push(`   - [법령] ${i.law} ${i.article} — ${i.note}`), (laws = true);
+      else out.push(`   - ${!m && i.market ? `(${i.market}) ` : ""}${i.rule}${i.article ? ` ${i.article}` : ""} — ${i.note}`);
+    }
+  }
+  const used = [...new Set(p.steps.flatMap((s) => s.items).filter((i) => i.rule && (!m || !i.market || i.market === m)).map((i) => i.rule))];
+  const docs = await Promise.all(used.map((t) => rule(t).then((d) => `- ${t}: ${d.version}${(d.upcoming ?? []).map((u) => ` ⚠ 시행 전 개정 있음(${u.label})`).join("")}${d.stale ? ` ⚠ ${d.stale}` : ""}`, (e) => `- ${t}: 받지 못함(${e.message})`)));
+  out.push("", "지금 판", ...docs, "", "본문은 read_rule 로 읽고 인용할 것.");
+  if (laws) out.push(`[법령] 표시: ${LAW_NOTE}`);
+  return out.join("\n");
+}
+export { LAW_NOTE, PROCEDURES };

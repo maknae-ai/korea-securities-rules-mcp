@@ -1,0 +1,2 @@
+import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);
+import{a as s}from"./chunk-DABTJKRS.mjs";var n=/[가-힣](?:다|(?<!개)요|오|[함음됨임])\.\s*[)」』”"]?$/,E=/^(?:제\s*\d|\d+[.-]|[Ⅰ-Ⅻ]|[가-힣]{2,6}\s*(?:[Ⅰ-Ⅻ]|\d+(?:-\d+)*[.\s]))/,a=/^[^※]{2,30}※/;function d(e,r){let t=e.replace(/(?<!\\)<\/?(?:u|sup|sub)>/g,"").trim();return r<=1.35&&n.test(t)&&!E.test(t)&&!a.test(t)}s(d,"isBodySentence");export{n as a,d as b};

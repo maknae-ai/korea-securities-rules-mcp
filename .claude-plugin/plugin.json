@@ -1,0 +1,17 @@
+{
+  "name": "maknae-rules",
+  "version": "0.1.0",
+  "description": "막내 규정 찾기 — 거래소·금융투자협회 규정 원문을 찾아 읽고 규정 검토서를 씁니다",
+  "author": {
+    "name": "maknae-ai"
+  },
+  "license": "MIT",
+  "mcpServers": {
+    "korea-securities-rules": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/server.mjs"
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "maknae",
+  "owner": {
+    "name": "maknae-ai"
+  },
+  "plugins": [
+    {
+      "name": "maknae-rules",
+      "source": "./",
+      "description": "막내 규정 찾기 — 거래소·금융투자협회 규정 원문을 찾아 읽고 규정 검토서를 씁니다"
+    }
+  ]
+}

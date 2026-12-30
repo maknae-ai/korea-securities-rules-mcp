@@ -1,0 +1,34 @@
+{
+  "name": "korea-securities-rules-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "한국거래소·금융투자협회 규정 원문을 발행 실무 순서로 찾아 읽는 MCP 서버",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "korea-securities-rules-mcp": "dist/server.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.txt"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "start": "node dist/server.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "cfb": "1.2.2",
+    "esbuild": "^0.25.0",
+    "kordoc": "4.26.31",
+    "markdown-it": "14.5.0",
+    "pretendard": "1.3.9",
+    "zod": "4.6.7"
+  }
+}
