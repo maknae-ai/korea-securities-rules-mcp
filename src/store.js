@@ -49,7 +49,7 @@ async function cached(key, load, { ready = false, keep = false } = {}) {
     })());
   const job = pending.get(key);
   if (!ready) return job;
-  job.catch((e) => failure.set(key, e.message));
+  job.catch((e) => failure.set(key, { why: e.message, at: Date.now() }));
   return old?.doc; // 받는 동안 전에 받은 것을 준다. 처음이면 없다
 }
 const failure = new Map();
@@ -72,11 +72,12 @@ export async function choose(fssToo) {
 /** 금감원 자료는 받는 데 몇 분이 걸려 기다리지 않는다. 준비됐으면 글을, 아니면 까닭을 준다. */
 export async function guide(title) {
   if (!(await setting())?.fss) return { why: "금융감독원 자료는 받지 않기로 한 상태임. 사용자가 원하면 setup 으로 받을 수 있음" };
+  const bad = failure.get(title);
+  if (bad && Date.now() - bad.at < 600_000) return { why: `받지 못함: ${bad.why}. 10분 뒤 다시 받음` }; // 큰 파일을 잇달아 다시 받지 않게
+  failure.delete(title);
   const doc = await cached(title, () => fss.fetchRule(title, { today: today(), keep: (key, load) => cached(key, load, { keep: true }) }), { ready: true });
   if (doc) return { doc };
-  const e = failure.get(title);
-  failure.delete(title);
-  return { why: e ? `받지 못함: ${e}. 다음에 물을 때 다시 받음` : "지금 받는 중임(처음 한 번은 3~5분 걸림). 잠시 뒤 다시 물을 것" };
+  return { why: "지금 받는 중임(처음 한 번은 3~5분 걸림). 잠시 뒤 다시 물을 것" };
 }
 
 export const rule = (title) => title in RULES.fss ? guide(title).then(({ doc, why }) => doc ?? Promise.reject(new Error(`${title}: ${why}`))) : cached(title, () => {
