@@ -2,7 +2,7 @@ import { TITLES, annex, articleKey, issuer, pick, resolve, rule, search, snippet
 import PROCEDURES from "../data/procedures.json" with { type: "json" };
 
 const PAGE = 30_000; // 한 번에 주는 글자 수
-const LAW_NOTE = "법률·시행령·판례와 그 밖의 고시는 이 서버에 없음. 법제처 MCP(https://www.law.go.kr/lawmcp)나 국가법령정보센터에서 원문을 확인할 것.";
+const LAW_NOTE = "법률·시행령·판례와 그 밖의 고시는 이 서버에 없음. 함께 연결된 법제처 도구(search_law_name, get_article, search_precedent 등)로 원문을 확인하고, 그 도구가 없으면 법제처 MCP(https://www.law.go.kr/lawmcp)나 국가법령정보센터에서 확인할 것.";
 const same = (a, b) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
 
 /** 앞쪽 규정 정보 — 판·시행일·주의. */

@@ -25,7 +25,7 @@ const REMOTE_REVIEW = REVIEW.replace("아래 틀을 지켜야 save_review 가 �
 export function create({ remote = false } = {}) {
   const guide = remote ? REMOTE_REVIEW : REVIEW;
   const server = new McpServer({ name: pkg.name, title: "막내 규정 찾기", version: pkg.version, websiteUrl: "https://maknae.ai.kr" }, {
-    instructions: `한국거래소·금융투자협회 규정과 금융위원회 「증권의 발행 및 공시 등에 관한 규정」의 현행 원문을 찾아 읽는 서버. 있는 규정: ${TITLES.join(", ")}.
+    instructions: `한국거래소·금융투자협회 규정과 금융위원회 「증권의 발행 및 공시 등에 관한 규정」, 「금융투자업규정」의 현행 원문을 찾아 읽는 서버. 있는 규정: ${TITLES.join(", ")}.
 발행·상장 업무 전반을 물으면 procedure 로 관련 조문을 모으고, 특정 내용을 물으면 find_rules 로 찾은 뒤 read_rule 로 전문을 읽는다.
 숫자·기한·요건은 read_rule 로 읽은 글만 근거로 답하고 규정 이름·조문 번호·판(시행일)을 함께 적는다. ⚠ 표시는 사용자에게 전한다.
 검토서·검토 의견·검토 보고를 써 달라고 하면 먼저 review_guide 를 읽고 그 짜임대로 쓴 뒤 check_citations 로 인용을 대조${remote ? "한다" : "하고 save_review 로 문서를 저장한다"}.
@@ -33,7 +33,7 @@ ${LAW_NOTE}`,
   });
   server.registerTool("find_rules", {
     title: "규정 찾기",
-    description: "거래소·금융투자협회 규정과 금융위 발행공시규정의 조문과 별표를 낱말로 찾는다. 규정에 쓰일 낱말로 적는다(예: '추가상장 수수료', '의무보유 제3자 배정'). 별표는 읽은 적이 없으면 제목만 찾는다.",
+    description: "거래소·금융투자협회 규정, 금융위 발행공시규정과 금융투자업규정의 조문과 별표를 낱말로 찾는다. 규정에 쓰일 낱말로 적는다(예: '추가상장 수수료', '의무보유 제3자 배정'). 별표는 읽은 적이 없으면 제목만 찾는다.",
     inputSchema: {
       query: z.string().describe("찾을 낱말. 띄어 쓰면 모두 든 조문이 위로 온다"),
       rule: z.string().optional().describe("한 규정 안에서만 찾을 때 규정 이름(예: '코스닥 상장규정')"),
