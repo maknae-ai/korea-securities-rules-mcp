@@ -1,0 +1,45 @@
+// 클로드의 커넥터로 붙는 원격 방식(Streamable HTTP). 묻는 내용과 넣은 글은 기록하지도 저장하지도 않는다.
+import http from "node:http";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+
+const MAX_BODY = 1_000_000; // 검토서 한 건을 통째로 넣어도 넉넉하다
+const MAX_ACTIVE = 40; // 한꺼번에 처리하는 요청 수. 넘으면 잠시 뒤 다시 오라고 한다
+
+export function serve(create, port, host = "127.0.0.1") {
+  let active = 0;
+  const fail = (res, code, message) => {
+    if (!res.headersSent) res.writeHead(code, { "Content-Type": "application/json", ...(code === 503 && { "Retry-After": "5" }) });
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }));
+  };
+  const server = http.createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, "http://x");
+    if (pathname === "/health") return res.end("ok");
+    if (pathname !== "/mcp") return fail(res, 404, "없는 주소");
+    if (req.method !== "POST") return fail(res, 405, "POST 만 받음");
+    if (active >= MAX_ACTIVE) return fail(res, 503, "지금 쓰는 사람이 많음. 잠시 뒤 다시 시도할 것");
+    active++;
+    let mcp;
+    try {
+      const chunks = [];
+      let size = 0;
+      for await (const c of req) {
+        if ((size += c.length) > MAX_BODY) return fail(res, 413, "글이 너무 김");
+        chunks.push(c);
+      }
+      let body;
+      try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return fail(res, 400, "JSON 이 아님"); }
+      mcp = create();
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      await mcp.connect(transport);
+      await transport.handleRequest(req, res, body);
+    } catch {
+      fail(res, 500, "처리하지 못함");
+    } finally {
+      active--;
+      if (mcp) res.writableEnded ? mcp.close() : res.on("close", () => mcp.close());
+    }
+  });
+  server.requestTimeout = 60_000;
+  server.listen(port, host, () => console.error(`http://${host}:${port}/mcp`));
+  return server;
+}
