@@ -18,6 +18,7 @@ const LOGO = `<svg viewBox="110 110 292 292" width="22" height="22" aria-hidden=
 
 export function toHtml(text, { summary = [], checked = "" } = {}) {
   const src = text.replace(/\r/g, "").slice(Math.max(0, text.search(/^# /m)))
+    .replace(/^(\s*(?:[-*>]\s+)*)(\d{4})\.(?=\s*\d{1,2}\.)/gm, "$1$2\\.") // 줄 첫머리의 '2027. 1. 1.' 은 번호 목록이 아니라 날짜다
     .replace(/^(?!\s*(?:[-*|>#]|\d+\.\s))(\S.*)\n(?=[-*] |\d+\. |\|)/gm, "$1\n\n") // 문단 바로 아래 붙여 쓴 목록·표도 목록·표로
     .replace(/^(.*변호사의 의견이 아닙니다.*)$(?![\s\S]*^## )[\s\S]*/m, "$1\n"); // 마지막 고지 뒤의 대화 말은 문서에 넣지 않는다
   const title = /^# (.+)$/m.exec(src)?.[1].replace(/[*_`]/g, "").trim() || "규정 검토";

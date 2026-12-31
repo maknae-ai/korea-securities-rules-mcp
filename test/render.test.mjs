@@ -29,3 +29,9 @@ test("고지 문장이 앞에 있어도 뒤의 절을 지우지 않는다", () =
   assert.equal((h.match(/<section>/g) ?? []).length, 2);
   assert.match(h, /끝글/);
 });
+test("줄 첫머리의 날짜를 번호 목록으로 만들지 않는다", () => {
+  const h = toHtml("# 가\n## 1. 나\n2027. 1. 1. 시행된다.\n\n- 2027. 2. 16.경\n\n1. 하나\n2. 둘");
+  assert.match(h, /<p>2027\. 1\. 1\. 시행된다/);
+  assert.match(h, /<li>2027\. 2\. 16\.경/);
+  assert.equal((h.match(/<ol/g) ?? []).length, 1);
+});
