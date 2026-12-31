@@ -48,7 +48,7 @@ export const ASK = `아직 규정을 받지 않은 컴퓨터임. 답을 짐작�
 이 컴퓨터가 각 기관 홈페이지에서 직접 받아 여기에만 보관합니다.
 
 1. **기본** — 거래소·금융투자협회·금융위원회 규정 ${TITLES.length}건 (10~20초)
-2. **금감원 자료까지** — 기본에 더해 ${FSS_TITLES.join(", ")} (뒤에서 3~5분 받고, 그동안 기본 규정은 바로 쓸 수 있습니다)
+2. **금감원 자료까지** — 기본에 더해 ${FSS_TITLES.join(", ")} (뒤에서 30초~5분 받고, 그동안 기본 규정은 바로 쓸 수 있습니다)
 
 금감원은 홈페이지 자료를 영리 목적이 아닌 개인적 이용에 한해 자유롭게 쓰게 하고, 허락 없는 복제와 배포는 금지합니다. 회사 업무로 써도 되는지는 정책에 나와 있지 않습니다.`;
 
@@ -63,7 +63,7 @@ export async function setup({ choice }) {
   if (bad.length) out.push(`⚠ 받지 못한 규정: ${bad.join(", ")}. 물을 때 다시 받음`);
   if (all) {
     const s = await Promise.all(FSS_TITLES.map(guide)), left = FSS_TITLES.filter((_, i) => !s[i].doc);
-    out.push(left.length ? `금융감독원 자료 ${left.length}건은 뒤에서 받는 중. 3~5분 걸리며, 클로드를 닫으면 멈췄다가 다음에 이어 받음.` : `금융감독원 자료 ${FSS_TITLES.length}건도 준비됨.`);
+    out.push(left.length ? `금융감독원 자료 ${left.length}건은 뒤에서 받는 중. 30초~5분 걸리며, 클로드를 닫으면 멈췄다가 다음에 이어 받음.` : `금융감독원 자료 ${FSS_TITLES.length}건도 준비됨.`);
   }
   out.push("이제 사용자의 처음 질문에 이어서 답할 것. 질문이 없었으면 무엇을 물어볼 수 있는지 한두 가지 예를 들 것.");
   return out.join("\n");

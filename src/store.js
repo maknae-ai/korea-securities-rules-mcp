@@ -79,7 +79,7 @@ export async function guide(title) {
   failure.delete(title);
   const doc = await cached(title, () => fss.fetchRule(title, { today: today(), keep: (key, load) => cached(key, load, { keep: true }) }), { ready: true });
   if (doc) return { doc };
-  return { why: "지금 받는 중임(처음 한 번은 3~5분 걸림). 잠시 뒤 다시 물을 것" };
+  return { why: "지금 받는 중임(처음 한 번은 30초~5분 걸림). 잠시 뒤 다시 물을 것" };
 }
 
 export const rule = (title) => title in RULES.fss ? guide(title).then(({ doc, why }) => doc ?? Promise.reject(new Error(`${title}: ${why}`))) : cached(title, () => {

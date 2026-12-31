@@ -28,7 +28,7 @@ export function create({ remote = false } = {}) {
   const server = new McpServer({ name: pkg.name, title: "막내 규정 찾기", version: pkg.version, websiteUrl: "https://maknae.ai.kr" }, {
     instructions: `한국거래소·금융투자협회 규정과 금융위원회 「증권의 발행 및 공시 등에 관한 규정」, 「금융투자업규정」의 현행 원문을 찾아 읽는 서버. 있는 규정: ${TITLES.join(", ")}.${remote ? "" : ` 사용자가 고르면 금융감독원 자료(${FSS_TITLES.join(", ")})도 있다. 처음 쓰는 컴퓨터에서는 도구가 규정 대신 사용자에게 물어볼 글을 준다. 그때는 그 글을 그대로 보여 주고 답을 기다린다.`}
 발행·상장 업무 전반을 물으면 procedure 로 관련 조문을 모으고, 특정 내용을 물으면 find_rules 로 찾은 뒤 read_rule 로 전문을 읽는다.
-${remote ? "" : "조문만으로 갈리지 않는 물음은 find_rulings 로 금융위·금감원이 답한 적이 있는지 찾는다. 회신은 조문보다 앞설 수 없고, 회신일 뒤에 바뀐 조문이 있으면 조문을 따른다.\n"}숫자·기한·요건은 read_rule 로 읽은 글만 근거로 답하고 규정 이름·조문 번호·판(시행일)을 함께 적는다. ⚠ 표시는 사용자에게 전한다.
+${remote ? "" : "조문만으로 갈리지 않는 물음은 find_rulings 로 금융위·금감원이 답한 적이 있는지 찾는다. 회신은 조문보다 앞설 수 없고, 회신일 뒤에 바뀐 조문이 있으면 조문을 따른다.\n"}숫자·기한·요건은 read_rule 로 읽은 글만 근거로 답하고 규정 이름·조문 번호·판(시행일)을 함께 적는다. ⚠ 표시는 사용자에게 전한다. 이 서버의 규정 조문을 하나라도 적은 답은 짧아도 내보내기 전에 check_citations 에 넣고, ✗ 가 나오면 조문을 다시 읽어 고친다. 대조했다는 말은 답에 적지 않아도 된다.
 검토서·검토 의견·검토 보고를 써 달라고 하면 먼저 review_guide 를 읽고 그 짜임대로 쓴 뒤 check_citations 로 인용을 대조${remote ? "한다" : "하고 save_review 로 문서를 저장한다"}.
 ${LAW_NOTE}`,
   });
