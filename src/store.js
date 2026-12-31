@@ -198,3 +198,14 @@ export function snippet(text, query, size = 160) {
   const from = at >= l.length - 40 ? 0 : at;
   return `${from ? "…" : ""}${l.slice(from, from + size)}…`;
 }
+
+/** 규정마다 이름, 낸 곳, 시행일(없으면 개정일), 곧 시행될 날짜, 받은 날. */
+export async function editions() {
+  const day = (t) => /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(t ?? "")?.slice(1).map((x) => x.padStart(2, "0")).join(".") ?? "";
+  const rows = await Promise.all(TITLES.map(async (title) => {
+    const doc = await rule(title), at = day(/시행일\s*:\s*([^>]+)/.exec(doc.version)?.[1]);
+    const next = (doc.upcoming ?? []).map((u) => day(/시행일\s*:\s*([^>]+)/.exec(u.label)?.[1] ?? u.label)).filter(Boolean).sort()[0] ?? "";
+    return { title, by: issuer(title), at: at || day(doc.version), kind: at ? "시행" : "개정", next, got: /^(\d{4}-\d\d-\d\d)에 받은/.exec(doc.stale ?? "")?.[1] ?? today() };
+  }));
+  return { day: rows.map((r) => r.got).sort()[0], rows };
+}

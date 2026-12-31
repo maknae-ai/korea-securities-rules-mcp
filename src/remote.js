@@ -5,7 +5,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 const MAX_BODY = 1_000_000; // 검토서 한 건을 통째로 넣어도 넉넉하다
 const MAX_ACTIVE = 40; // 한꺼번에 처리하는 요청 수. 넘으면 잠시 뒤 다시 오라고 한다
 
-export function serve(create, port, host = "127.0.0.1") {
+/** list: 규정마다 언제 것인지 적은 목록. 소개 페이지가 그대로 보여 준다. */
+export function serve(create, port, list, host = "127.0.0.1") {
   let active = 0;
   const fail = (res, code, message) => {
     if (!res.headersSent) res.writeHead(code, { "Content-Type": "application/json", ...(code === 503 && { "Retry-After": "5" }) });
@@ -14,6 +15,9 @@ export function serve(create, port, host = "127.0.0.1") {
   const server = http.createServer(async (req, res) => {
     const { pathname } = new URL(req.url, "http://x");
     if (pathname === "/health") return res.end("ok");
+    if (pathname === "/rules") {
+      try { return res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(await list())); } catch { return fail(res, 503, "규정을 받지 못함"); }
+    }
     if (pathname !== "/mcp") return fail(res, 404, "없는 주소");
     if (req.method !== "POST") return fail(res, 405, "POST 만 받음");
     if (active >= MAX_ACTIVE) return fail(res, 503, "지금 쓰는 사람이 많음. 잠시 뒤 다시 시도할 것");

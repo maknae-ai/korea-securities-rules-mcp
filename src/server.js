@@ -2,7 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { FSS_TITLES, TITLES } from "./store.js";
+import { FSS_TITLES, TITLES, editions } from "./store.js";
 import { LAW_NOTE, afterSetup, findRules, procedure, readRule, setup } from "./tools.js";
 import { checkCitations } from "./cite.js";
 import { saveReview } from "./render.js";
@@ -146,5 +146,5 @@ ${LAW_NOTE}`,
 const port = process.argv.includes("--http") ? Number(process.argv[process.argv.indexOf("--http") + 1] || 8790) : 0;
 if (port) {
   process.env.RULES_SETUP = "basic";
-  serve(() => create({ remote: true }), port);
+  serve(() => create({ remote: true }), port, editions);
 } else await create().connect(new StdioServerTransport());
