@@ -54,3 +54,5 @@ button{position:fixed;right:20px;bottom:20px;padding:11px 18px;border:0;border-r
 }
 @media print{main{max-width:none;padding:0}button{display:none}}
 @page{size:A4;margin:15mm 16mm 16mm;@bottom-right{content:counter(page) " / " counter(pages);font-size:8pt;color:#9aa0ad}}
+
+table th, table td { min-width: 4.2em; }

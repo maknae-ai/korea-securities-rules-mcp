@@ -98,6 +98,15 @@ async function annexChange(title, u, a, text) {
   }
 }
 
+/** 긴 조문에서 호·목을 번호로 짚어 달리 정한 단서. 본문 원칙만 읽고 답하지 않게 따로 뽑아 준다. */
+export function provisos(text) {
+  if (text.length < 1500) return [];
+  return [...new Set(text.split("\n").flatMap((l) => {
+    const para = /^[①-⑳]/.exec(l)?.[0] ?? "";
+    return [...l.replace(/<[^<>]*(?:개정|신설|삭제)[^<>]*>/g, "").matchAll(/다만, (?:(?!다만, ).)*?다\.(?=\s|$)/g)].map((m) => m[0]).filter((x) => /제\d+(?:호|항)/.test(x)).map((x) => `${para} ${x}`.trim());
+  }))];
+}
+
 export async function readRule({ rule: name, article, offset = 0 }) {
   const title = resolve(name), doc = await rule(title), head = header(title, doc);
   if (!article) {
@@ -133,6 +142,9 @@ export async function readRule({ rule: name, article, offset = 0 }) {
   // 금융투자협회 전문 파일의 경고는 뒤에 붙은 별표·별지에서 나온다
   const out = [...head.filter((l) => !(doc.warnings ?? []).some((w) => l === `⚠ ${w}`) || /^별/.test(hits[0].where) || issuer(title) !== "금융투자협회"), "", page(text, offset)];
   if (offset) return out.join("\n");
+
+  const except = provisos(text);
+  if (except.length) out.push("", "⚠ 이 조문은 항목에 따라 기한이나 기준이 다름. 묻는 항목의 호·목이 아래 단서에 들어 있는지 먼저 보고, 들어 있으면 본문 원칙이 아니라 단서를 따를 것:", ...except.map((x) => `- ${x}`));
 
   const add = addenda(doc, hits);
   if (add.length) out.push("", `⚠ 이 조문을 다루는 부칙이 있음. 본문의 숫자·기한이 단계적으로 적용되거나 경과조치가 있을 수 있으니 답하기 전에 article 로 읽을 것: ${add.map((a) => a.id).join(" / ")}`);

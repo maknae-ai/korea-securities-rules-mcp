@@ -5,7 +5,7 @@ import { parse } from "../src/krx.js";
 import { aheadOf, effectiveOf, effects, split, versions } from "../src/kofia.js";
 import { articleKey, pick, resolve, snippet } from "../src/store.js";
 import { toText } from "../src/html.js";
-import { PROCEDURES, procedure } from "../src/tools.js";
+import { PROCEDURES, procedure, provisos } from "../src/tools.js";
 import RULES from "../data/rules.json" with { type: "json" };
 
 const page = (head) => `
@@ -104,4 +104,9 @@ test("부칙의 시행일을 여러 말투로 읽는다", () => {
   assert.equal(at("2026. 7. 30", "이 규정은 2027. 4. 1.부터 시행한다."), "2027-04-01");
   assert.equal(at("2026. 7. 30", "이 규정은 개정한 날부터 시행한다."), "2026-07-30");
   assert.equal(at("2026. 7. 30", "별도로 정한다."), undefined);
+});
+test("긴 조문에서 항목을 짚어 달리 정한 단서를 뽑는다", () => {
+  const t = `① 회사는 당일까지 신고하여야 한다. 다만, 제1호다목에 해당하는 경우에는 다음날까지 신고하여야 한다. <개정 2026. 1. 1.>\n② 다만, 거래소가 인정하면 그러하지 아니하다.\n${"가. 내용\n".repeat(400)}`;
+  assert.deepEqual(provisos(t), ["① 다만, 제1호다목에 해당하는 경우에는 다음날까지 신고하여야 한다."]);
+  assert.deepEqual(provisos("① 다만, 제1호는 그러하지 아니하다."), []);
 });
