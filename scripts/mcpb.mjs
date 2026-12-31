@@ -7,7 +7,7 @@ fs.rmSync("out", { recursive: true, force: true });
 fs.mkdirSync("out/app", { recursive: true });
 for (const f of ["dist", "LICENSE", "THIRD_PARTY_LICENSES.txt"]) fs.cpSync(f, `out/app/${f}`, { recursive: true });
 fs.copyFileSync("assets/icon.png", "out/app/icon.png");
-const own = [["find_rules", "규정 찾기"], ["read_rule", "조문·별표 읽기"], ["find_rulings", "금융위·금감원 답변 찾기"], ["read_ruling", "답변 읽기"], ["procedure", "절차별 관련 조문"], ["review_guide", "의견서 쓰는 법"], ["check_citations", "인용 대조"], ["save_review", "의견서 저장"], ["setup", "규정 받아 두기"]];
+const own = [["find_rules", "규정 찾기"], ["read_rule", "조문·별표 읽기"], ["find_rulings", "금융위·금감원 답변 찾기"], ["read_ruling", "답변 읽기"], ["read_addenda", "법령 부칙 읽기"], ["procedure", "절차별 관련 조문"], ["review_guide", "의견서 쓰는 법"], ["check_citations", "인용 대조"], ["save_review", "의견서 저장"], ["setup", "규정 받아 두기"]];
 fs.writeFileSync("out/app/manifest.json", JSON.stringify({
   manifest_version: "0.3", name: "maknae-intern", display_name: "막내인턴", version: pkg.version,
   description: "자본시장 법률 막내인턴. 거래소·금융투자협회·금융위 규정과 법률·판례 원문을 찾아 읽고 답합니다.",

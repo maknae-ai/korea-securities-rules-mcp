@@ -38,6 +38,7 @@ try {
       assert.match(await call("read_rule", { rule: "인수업무규정", article: "제10조의2" }), /신주인수권/);
     }
     assert.match(await call("find_rulings", { query: "전환사채", limit: 2 }), /법령해석/);
+    assert.match(await call("read_addenda", { law_name: "상법", query: "제341조의4" }), /기존 자기주식에 대한 경과조치/);
     assert.match(await call("check_citations", { text: "증권의 발행 및 공시 등에 관한 규정 제5-22조와 제5-999조" }), /제5-999조이\(가\) 없음/);
     const saved = await call("save_review", { text: "# 시험용 검토: 의무보유\n\n기준일: 2026. 12. 31.\n\n## 1. 질의의 요지\n가\n\n## 2. 검토\n증권의 발행 및 공시 등에 관한 규정 제5-22조\n\n## 3. 결론\n나\n", summary: ["시험"] });
     const file = /저장함: (.+)/.exec(saved)[1];
