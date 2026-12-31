@@ -54,6 +54,7 @@ async function addenda(name) {
 }
 
 const MAX = 14_000;
+const COUNT = "날짜 세는 법(민법 제157조, 제160조): '이 법 시행일'은 그 부칙 제1조가 정한 날이다. 시행일과 '…이 경과한 날'은 0시에 시작하므로 첫날을 넣어 센다. 보기: 2025. 4. 1. 시행이면 6개월이 경과한 날은 2025. 10. 1. 이고, 그날부터 1년은 2026. 9. 30. 에 끝난다(10. 1. 이 아니다). 끝나는 날이 쉬는 날이면 그 전 영업일까지 마치라고 함께 알린다. 산 날처럼 낮에 생긴 일부터 셀 때는 첫날을 뺀다.";
 /** 부칙 읽기. query 가 있으면 그 조문이나 낱말이 든 조만, 시행일을 정한 조와 함께 준다. */
 export async function readAddenda({ law_name, query }) {
   const { name, list, url } = await addenda(law_name);
@@ -73,6 +74,6 @@ export async function readAddenda({ law_name, query }) {
     size += piece.length;
   }
   if (!out.length) return `「${name}」 부칙 ${list.length}개 가운데 '${query}' 이(가) 든 것이 없음. 조문 번호나 다른 낱말로 다시 찾을 것. 원문: ${url}`;
-  return [`# 「${name}」 부칙 (늦게 공포된 것부터)`, ...out, left ? `그 밖에 ${left}개가 더 있음. query 로 좁힐 것.` : "", `부칙의 '이 법 시행일'은 그 부칙 제1조가 정한 날이다. 날짜를 셈할 때는 시행일부터 차례로 적어 보인다.`, `원문: ${url}`].filter(Boolean).join("\n\n");
+  return [`# 「${name}」 부칙 (늦게 공포된 것부터)`, ...out, left ? `그 밖에 ${left}개가 더 있음. query 로 좁힐 것.` : "", COUNT, `원문: ${url}`].filter(Boolean).join("\n\n");
 }
 export const ADDENDA_TOOL = ["법령 부칙 읽기", "법률·시행령의 부칙 원문을 준다. 바뀐 법이 이미 있던 것(이미 산 주식, 이미 발행한 증권, 이미 선임한 사람)에 언제부터 언제까지 적용되는지는 조문이 아니라 부칙에 있다. 조문 읽기는 부칙을 주지 않으므로, 최근 3년 안에 생기거나 바뀐 조문의 시행일·기한·경과조치를 답할 때는 꼭 이 도구로 확인한다.", { law_name: LAW, query: s("바뀐 조문이나 낱말(예: '제341조의4', '자기주식'). 빼면 최근 부칙 다섯 개").optional() }];
