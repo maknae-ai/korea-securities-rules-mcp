@@ -1,5 +1,6 @@
 // 규정 검토서(마크다운) → 인쇄하면 그대로 A4 가 되는 HTML 한 파일.
 import fs from "node:fs/promises";
+import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import MarkdownIt from "markdown-it";
@@ -41,6 +42,13 @@ ${checked ? `<p class="checked">${esc(checked)}</p>` : ""}</main>
 <button onclick="print()">PDF로 저장</button></body></html>`;
 }
 
+/** 저장한 문서를 브라우저에 띄운다. 띄우지 못해도 저장은 된 것이다. */
+function show(file) {
+  const cmd = { win32: "explorer.exe", darwin: "open" }[process.platform];
+  if (!cmd || process.env.CI) return false;
+  try { spawn(cmd, [file], { stdio: "ignore", detached: true }).on("error", () => {}).unref(); return true; } catch { return false; }
+}
+
 export async function saveReview({ text, summary }) {
   if (!/^# .+/m.test(text) || (text.match(/^## /gm) ?? []).length < 3) throw new Error("검토서 짜임이 아님. '# 제목'과 '## 1. 질의의 요지'처럼 절 제목을 붙여 전문을 넣을 것(review_guide 참고).");
   const c = await inspect(text);
@@ -56,6 +64,7 @@ export async function saveReview({ text, summary }) {
       if (e.code === "EEXIST" && i < 100) continue;
       throw e;
     }
-    return [`저장함: ${file}`, "브라우저로 열어 'PDF로 저장'을 누르면 A4 문서가 된다고 사용자에게 알릴 것.", checked, ...(c.failed.length ? [`⚠ 받지 못해 대조하지 못한 규정: ${c.failed.join(" / ")}`] : []), ...(c.bad.length ? ["⚠ 맞지 않는 인용이 있으니 고쳐 다시 저장할 것:", ...c.bad] : [])].join("\n");
+    const opened = process.argv.includes("--app") && show(file);
+    return [`저장함: ${file}`, `${opened ? "브라우저에 문서를 열어 두었음. 거기서" : "브라우저로 열어"} 'PDF로 저장'을 누르면 A4 문서가 된다고 사용자에게 알릴 것.`, checked, ...(c.failed.length ? [`⚠ 받지 못해 대조하지 못한 규정: ${c.failed.join(" / ")}`] : []), ...(c.bad.length ? ["⚠ 맞지 않는 인용이 있으니 고쳐 다시 저장할 것:", ...c.bad] : [])].join("\n");
   }
 }

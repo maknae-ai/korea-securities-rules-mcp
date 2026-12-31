@@ -7,6 +7,7 @@ import { LAW_NOTE, afterSetup, findRules, procedure, readRule, setup } from "./t
 import { checkCitations } from "./cite.js";
 import { saveReview } from "./render.js";
 import { findRulings, readRuling } from "./rulings.js";
+import { LAW_TOOLS, law } from "./law.js";
 import REVIEW from "../data/review.md";
 import pkg from "../package.json" with { type: "json" };
 
@@ -104,6 +105,11 @@ ${LAW_NOTE}`,
     },
     annotations: { title: "검토서 문서로 저장", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, reply(afterSetup(saveReview)));
+
+  // 클로드 앱의 확장(.mcpb)은 이 서버 하나만 붙으므로 법제처 도구도 여기서 준다. 플러그인은 법제처 서버를 따로 붙인다
+  if (process.argv.includes("--app"))
+    for (const [name, [title, description, inputSchema]] of Object.entries(LAW_TOOLS))
+      server.registerTool(name, { title, description, inputSchema, annotations: { title, ...annotations } }, reply((args) => law(name, args)));
 
   server.registerPrompt("review", {
     title: "규정 검토서",

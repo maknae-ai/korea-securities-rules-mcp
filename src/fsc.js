@@ -1,16 +1,10 @@
 // 금융위원회 고시 — 법제처 공식 MCP(www.law.go.kr/lawmcp)에서 본문을 받아 조문으로 나눈다.
 // '제5-22조'처럼 장-조로 번호를 매긴 고시는 그 MCP 에서 조문 하나만 받을 수 없어 여기서 맡는다.
 import { Site } from "./http.js";
+import { law } from "./law.js";
 
-const site = new Site("https://www.law.go.kr");
-
-async function call(name, args) {
-  let t = await site.text("/lawmcp", undefined, { json: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } } });
-  if (/^(event|data):/m.test(t)) t = t.split("\n").filter((l) => l.startsWith("data:")).at(-1).slice(5);
-  const j = JSON.parse(t);
-  if (j.error) throw new Error(`법제처 MCP: ${j.error.message}`);
-  return JSON.parse(j.result.content.map((c) => c.text ?? "").join(""));
-}
+const queue = new Site("https://www.law.go.kr"); // 한 고시의 여러 요청을 한 줄에 세운다
+const call = async (name, args) => JSON.parse(await law(name, args));
 
 const ART = /제\d+-\d+조(?:의\d+)?\([^()]{1,40}(?:\([^()]*\)[^()]*)?\)/g;
 const PART = /(?:제\d+(?:편|장|절|관)(?:의\d+)?\s*(?:(?!제\d)[^.①②<>()]){1,40})+$/;
@@ -38,7 +32,7 @@ export function split(text) {
 const day = (s) => s.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3");
 
 export const fetchRule = (title) =>
-  site.queue(async () => {
+  queue.queue(async () => {
     const now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replaceAll("-", "");
     const found = (await call("search_admin_rules", { query: title })).행정규칙 ?? [];
     const live = found.filter((r) => r.이름 === title && r.현행연혁 === "현행").sort((a, b) => b.시행일자 - a.시행일자);
