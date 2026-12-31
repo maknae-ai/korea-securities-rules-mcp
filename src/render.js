@@ -9,7 +9,7 @@ import { inspect } from "./cite.js";
 import { today } from "./store.js";
 
 const DIR = process.env.REVIEWS_DIR || path.join(os.homedir(), "maknae-reviews");
-const md = new MarkdownIt({ html: false, linkify: false, breaks: true });
+const md = new MarkdownIt({ html: false, linkify: false, breaks: true }).disable("image"); // 문서를 열 때 밖에서 그림을 부르지 않게
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 /** 굵은 글씨만 있는 짧은 문단은 소제목으로 — 쪽 끝에 홀로 남지 않게 한다. */
 const blocks = (s) => md.render(s).replace(/<p><strong>([^<]{1,40})<\/strong><\/p>/g, "<h4>$1</h4>");
@@ -19,7 +19,7 @@ const LOGO = `<svg viewBox="110 110 292 292" width="22" height="22" aria-hidden=
 export function toHtml(text, { summary = [], checked = "" } = {}) {
   const src = text.replace(/\r/g, "").slice(Math.max(0, text.search(/^# /m)))
     .replace(/^(?!\s*(?:[-*|>#]|\d+\.\s))(\S.*)\n(?=[-*] |\d+\. |\|)/gm, "$1\n\n") // 문단 바로 아래 붙여 쓴 목록·표도 목록·표로
-    .replace(/^(.*변호사의 의견이 아닙니다.*)$[\s\S]*/m, "$1\n"); // 마지막 고지 뒤의 대화 말은 문서에 넣지 않는다
+    .replace(/^(.*변호사의 의견이 아닙니다.*)$(?![\s\S]*^## )[\s\S]*/m, "$1\n"); // 마지막 고지 뒤의 대화 말은 문서에 넣지 않는다
   const title = /^# (.+)$/m.exec(src)?.[1].replace(/[*_`]/g, "").trim() || "규정 검토";
   const date = /^\**기준일\**\s*[:：]\s*\**\s*(.+?)\**\s*$/m.exec(src)?.[1] ?? today().replaceAll("-", ". ");
   const body = src.replace(/^# .+$/m, "").replace(/^\**기준일\**\s*[:：].*$/m, "");
@@ -43,7 +43,7 @@ ${checked ? `<p class="checked">${esc(checked)}</p>` : ""}</main>
 export async function saveReview({ text, summary }) {
   if (!/^# .+/m.test(text) || (text.match(/^## /gm) ?? []).length < 3) throw new Error("검토서 짜임이 아님. '# 제목'과 '## 1. 질의의 요지'처럼 절 제목을 붙여 전문을 넣을 것(review_guide 참고).");
   const c = await inspect(text);
-  const checked = `인용 대조 — 규정 조문 ${c.ok}곳 확인, 옮긴 글 ${c.same}곳 원문과 같음${c.bad.length ? `, 맞지 않는 곳 ${c.bad.length}곳` : ""}${c.laws.length ? `, 대조하지 않은 법령 조문 ${c.laws.length}곳` : ""}. 해석과 결론은 대조하지 않음.`;
+  const checked = `인용 대조 — 규정 조문 ${c.ok}곳 확인, 옮긴 글 ${c.same}곳 원문과 같음${c.bad.length ? `, 맞지 않는 곳 ${c.bad.length}곳` : ""}${c.laws.length ? `, 대조하지 않은 법령 조문 ${c.laws.length}곳` : ""}${c.skipped.length + c.unknown.length + c.uncarried.length ? `, 대조하지 못한 인용 ${c.skipped.length + c.unknown.length + c.uncarried.length}곳` : ""}${c.early.length ? `, 아직 시행 전인 글 ${c.early.length}곳` : ""}${c.failed.length ? `, 규정을 받지 못해 대조하지 못함 ${c.failed.length}건` : ""}${c.stale.length ? `, 전에 받은 자료로 대조한 규정 ${c.stale.length}건` : ""}. 해석과 결론은 대조하지 않음.`;
   const html = toHtml(text, { summary, checked });
   const name = /<title>(.*?)<\/title>/.exec(html)[1].replace(/&\w+;/g, "").replace(/[\\/:*?"<>|\n]/g, " ").replace(/\s+/g, "_").slice(0, 60);
   await fs.mkdir(DIR, { recursive: true });
@@ -55,6 +55,6 @@ export async function saveReview({ text, summary }) {
       if (e.code === "EEXIST" && i < 100) continue;
       throw e;
     }
-    return [`저장함: ${file}`, "브라우저로 열어 'PDF로 저장'을 누르면 A4 문서가 된다고 사용자에게 알릴 것.", checked, ...(c.bad.length ? ["⚠ 맞지 않는 인용이 있으니 고쳐 다시 저장할 것:", ...c.bad] : [])].join("\n");
+    return [`저장함: ${file}`, "브라우저로 열어 'PDF로 저장'을 누르면 A4 문서가 된다고 사용자에게 알릴 것.", checked, ...(c.failed.length ? [`⚠ 받지 못해 대조하지 못한 규정: ${c.failed.join(" / ")}`] : []), ...(c.bad.length ? ["⚠ 맞지 않는 인용이 있으니 고쳐 다시 저장할 것:", ...c.bad] : [])].join("\n");
   }
 }

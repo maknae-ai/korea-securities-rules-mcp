@@ -3,14 +3,16 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { sleep } from "./http.js";
 import * as krx from "./krx.js";
 import * as kofia from "./kofia.js";
 import * as fsc from "./fsc.js";
 import * as fss from "./fss.js";
 import RULES from "../data/rules.json" with { type: "json" };
 
-const SCHEMA = 2;
+const SCHEMA = 4;
 const DIR = process.env.RULES_CACHE_DIR || path.join(os.homedir(), ".cache", "korea-securities-rules-mcp");
+const PATIENCE = 30_000;
 const memory = new Map(), pending = new Map();
 
 export const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
@@ -38,6 +40,7 @@ async function cached(key, load, { ready = false, keep = false } = {}) {
           const tmp = `${file}.${process.pid}`;
           await fs.writeFile(tmp, JSON.stringify(got));
           await fs.rename(tmp, file);
+          prune ??= clean();
         } catch { /* 저장하지 못해도 답은 한다 */ }
         return got.doc;
       } catch (e) {
@@ -48,11 +51,21 @@ async function cached(key, load, { ready = false, keep = false } = {}) {
       }
     })());
   const job = pending.get(key);
-  if (!ready) return job;
+  if (!ready) // 전에 받은 것이 있으면 느린 사이트를 끝없이 기다리지 않는다
+    return old ? Promise.race([job, sleep(PATIENCE).then(() => ({ ...old.doc, stale: `${old.day}에 받은 자료임(사이트가 느려 오늘 것은 아직 받는 중)` }))]) : job;
   job.catch((e) => failure.set(key, { why: e.message, at: Date.now() }));
-  return old?.doc; // 받는 동안 전에 받은 것을 준다. 처음이면 없다
+  return old && { ...old.doc, stale: `${old.day}에 받은 자료임(오늘 것은 확인하는 중)` }; // 처음이면 없다
 }
 const failure = new Map();
+/** 한 달 넘게 쓰지 않은 보관 파일을 지운다(이 서버가 만든 이름만). */
+let prune;
+async function clean() {
+  for (const f of await fs.readdir(DIR))
+    if (/^[0-9a-f]{24}\.json(?:\.\d+)?$/.test(f)) {
+      const p = path.join(DIR, f);
+      try { if (Date.now() - (await fs.stat(p)).mtimeMs > 30 * 86400e3) await fs.unlink(p); } catch { /* 다른 창이 먼저 지움 */ }
+    }
+}
 /** 하루 보관하는 그 밖의 자료(회신사례). */
 export const daily = (key, load) => cached(key, load);
 
@@ -83,15 +96,21 @@ export async function guide(title) {
 }
 
 export const rule = (title) => title in RULES.fss ? guide(title).then(({ doc, why }) => doc ?? Promise.reject(new Error(`${title}: ${why}`))) : cached(title, () => {
-  if (title in RULES.krx) return krx.fetchRule(title);
+  if (title in RULES.krx) return krx.fetchRule(title, today());
   if (title in RULES.fsc) return fsc.fetchRule(title);
   kofia.refresh();
-  return kofia.fetchRule(title);
+  return kofia.fetchRule(title, today());
 });
-export const upcoming = (title, bookid) => cached(`${title}|${bookid}`, () => krx.fetchUpcoming(title, bookid));
+export const upcoming = (title, bookid) => cached(`${title}|${bookid}`, () => (title in RULES.krx ? krx : kofia).fetchUpcoming(title, bookid));
 export const annex = (title, doc, a) => cached(`${title}|${a.id}|${a.file}`, () => krx.fetchAnnex(title, doc.bookid, a));
 /** 이미 받아 둔 별표만(검색용 — 검색 한 번에 첨부 수십 개를 받지 않는다). */
-const annexIfCached = (title, a) => memory.get(`${title}|${a.id}|${a.file}`)?.doc;
+async function annexIfCached(title, a) {
+  const key = `${title}|${a.id}|${a.file}`;
+  if (!memory.has(key)) try { memory.set(key, JSON.parse(await fs.readFile(fileOf(key), "utf8"))); } catch { return null; }
+  return memory.get(key).doc;
+}
+/** 이 서버가 싣는 종류인가. 싣지 않는 것을 '없다'고 하지 않는다. */
+export const carries = (title, ref) => (title in RULES.krx ? !ref.startsWith("별지") : title in RULES.fsc ? !/^(?:별|부칙)/.test(ref) : true);
 
 const bare = (s) => s.replace(/[\s·ㆍ․]/g, "").toLowerCase();
 
@@ -108,8 +127,8 @@ export function resolve(name) {
 /** '제44조'·'44조의2'·'제2-15조'·'별표 10'·'별지 1' → 비교용 이름. */
 export function articleKey(s) {
   const x = s.replace(/\s+/g, "");
-  let m = /^\[?(별표|별지)제?(\d+(?:-\d+)?(?:의\d+)?)/.exec(x);
-  if (m) return `${m[1]} ${m[2]}`;
+  let m = /^[\[<(]?(별표|별지)제?(\d+(?:-\d+)?)호?(의\d+)?/.exec(x);
+  if (m) return `${m[1]} ${m[2]}${m[3] ?? ""}`;
   m = /^제?(\d+(?:-\d+){0,2})(?:조(의\d+)?|(의\d+)?$)/.exec(x);
   return m ? `제${m[1]}조${m[2] ?? m[3] ?? ""}` : s.trim();
 }
@@ -124,13 +143,19 @@ export function pick(doc, article) {
 export async function search(query, titles) {
   const terms = [...new Set(query.split(/[\s,·]+/).map(bare).filter((t) => t.length > 1 || /\d/.test(t)))];
   if (!terms.length) throw new Error("검색어를 두 글자 이상으로 적어 주세요");
-  const failed = [], stale = [], rows = [];
+  const failed = [], stale = [], rows = [], early = new Map();
+  let unread = 0;
   await Promise.all(titles.map(async (title) => {
     let doc;
     try { doc = await rule(title); } catch (e) { return void failed.push(`${title}: ${e.message}`); }
     if (doc.stale) stale.push(title);
+    if (doc.effective > today()) early.set(title, doc.effective);
     for (const a of doc.articles) rows.push({ title, id: a.id, where: a.where, text: a.text });
-    for (const a of doc.annexes) rows.push({ title, id: `${a.id} ${a.title}`, where: "별표", text: annexIfCached(title, a)?.text ?? "", annex: true });
+    for (const a of doc.annexes) {
+      const text = (await annexIfCached(title, a))?.text ?? "";
+      if (!text) unread++;
+      rows.push({ title, id: `${a.id} ${a.title}`, where: "별표", text, annex: true });
+    }
   }));
   const df = new Map(terms.map((t) => [t, 0]));
   for (const r of rows) {
@@ -155,7 +180,7 @@ export async function search(query, titles) {
     if (r.where === "별지") r.score *= 0.5;
   }
   rows.sort((a, b) => b.score - a.score);
-  return { rows: rows.filter((r) => r.score > 0), missing: terms.filter((t) => !df.get(t)), failed, stale };
+  return { rows: rows.filter((r) => r.score > 0), missing: terms.filter((t) => !df.get(t)), failed, stale, early, unread };
 }
 
 /** 검색어가 가장 많이 모인 줄 둘레. */

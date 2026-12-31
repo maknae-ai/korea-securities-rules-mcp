@@ -14,13 +14,14 @@ const EMPTY = { searchReplyRegDateStart: "", searchReplyRegDateEnd: "", searchSt
 
 const search = (kind, term) => daily(`rulings|${kind}|${term}`, () => site.queue(async () => {
   const k = KINDS[kind];
-  const j = JSON.parse(await site.text(PATH + k.list, { ...EMPTY, draw: "1", start: "0", length: "300", searchKeyword: term, searchCondition: "all" }));
+  const j = JSON.parse(await site.text(PATH + k.list, { ...EMPTY, draw: "1", start: "0", length: "3000", searchKeyword: term, searchCondition: "all" }));
   if (!Array.isArray(j.data)) throw new Error("금융규제·법령해석포털 목록 형식이 바뀌어 읽지 못함");
+  if (j.recordsFiltered > j.data.length) throw new Error(`'${term}' 회신이 너무 많아 다 받지 못함. 더 좁은 낱말로 찾을 것`);
   return j.data.map((d) => ({ id: `${kind} ${d[k.idx]}`, title: squash(unescape(d.title ?? "").replace(/^[▪□ㅇ\s]+/, "")), no: d[k.no] ?? "", by: d.dpNm ?? "", field: d.category ?? "", done: d.status }));
 }));
 
 export async function findRulings({ query, limit = 10 }) {
-  const terms = [...new Set(query.split(/[\s,·]+/).filter((t) => t.length > 1))].slice(0, 4);
+  const all = [...new Set(query.split(/[\s,·]+/).filter((t) => t.length > 1))], terms = all.slice(0, 4);
   if (!terms.length) throw new Error("찾을 낱말을 두 글자 이상으로 적어 주세요");
   const hits = new Map(), none = [];
   await Promise.all(terms.map(async (t) => {
@@ -37,6 +38,7 @@ export async function findRulings({ query, limit = 10 }) {
   if (!rows.length) return "맞는 회신을 찾지 못함. 낱말을 줄이거나 바꿔 볼 것. 당국의 입장이 없다는 뜻은 아님.";
   const out = rows.slice(0, limit).map((r, i) => `${i + 1}. [${r.id}] ${r.title}\n   ${[r.by, r.field, `일련번호 ${r.no}`, terms.length > 1 ? `든 낱말: ${r.has.join(", ")}` : ""].filter(Boolean).join(" · ")}`);
   out.push("", `모두 ${rows.length}건 중 ${Math.min(limit, rows.length)}건. 제목만으로 답하지 말고 read_ruling 으로 회답과 이유를 읽을 것.`);
+  if (all.length > 4) out.push(`⚠ 앞의 네 낱말로만 찾음. 찾지 않은 낱말: ${all.slice(4).join(", ")}`);
   if (none.length) out.push(`⚠ 어느 회신에도 없는 낱말: ${none.join(", ")}`);
   return out.join("\n");
 }
@@ -46,8 +48,11 @@ export const once = (s) => s.split("\n").filter((l) => !/^\|.*(?:담당자|연�
 const plain = (s) => unescape(s.replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, "\n").replace(/<[^>]+>/g, "")).split("\n").map(squash).filter(Boolean).join("\n");
 export function parse(page) {
   const body = page.replace(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, ""), got = {};
-  for (const [, name, cell] of body.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>\s*<td\b[^>]*>([\s\S]*?)<\/td>/gi)) {
-    const k = plain(name), v = plain(cell);
+  for (const m of body.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>\s*<td\b[^>]*>/gi)) {
+    const from = m.index + m[0].length; // 칸 안에 표가 또 들 수 있다 — 짝이 맞는 </td> 까지
+    let depth = 1, to = body.length;
+    for (const t of body.slice(from).matchAll(/<(\/?)td\b/gi)) if (!(depth += t[1] ? -1 : 1)) { to = from + t.index; break; }
+    const k = plain(m[1]), v = plain(body.slice(from, to).replace(/<\/(?:td|th)>\s*(?=<t[dh]\b)/gi, " | ").replace(/<\/tr>/gi, "\n"));
     if (v && (got[k]?.length ?? 0) < v.length) got[k] = v;
   }
   return got;

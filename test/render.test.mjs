@@ -24,3 +24,8 @@ test("글 속 HTML 은 실행되지 않는다", () => {
   const h = toHtml("# <img src=x onerror=alert(1)>\n## 1. 가\n<script>alert(1)</script>\n[x](javascript:alert(1))\n", { summary: ["<b>x</b>"] });
   assert.doesNotMatch(h, /<script>|<img|href="javascript/);
 });
+test("고지 문장이 앞에 있어도 뒤의 절을 지우지 않는다", () => {
+  const h = toHtml("# 가\n이 문서는 변호사의 의견이 아닙니다.\n## 1. 나\n본문\n## 2. 다\n끝글");
+  assert.equal((h.match(/<section>/g) ?? []).length, 2);
+  assert.match(h, /끝글/);
+});

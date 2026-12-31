@@ -92,11 +92,18 @@ async function view(bookid, csrf, extra) {
 }
 
 /** 시행 중인 판. 시행 전 개정이 있으면 upcoming 에 담는다. */
-export const fetchRule = (title) =>
+export const fetchRule = (title, today) =>
   withSession(async (csrf) => {
     const bookid = await find(title, csrf);
-    const doc = parse(await view(bookid, csrf), title);
+    let doc = parse(await view(bookid, csrf), title);
     doc.upcoming = doc.history.filter((h) => h.date && doc.effective && h.date > doc.effective && !h.date.startsWith("9999"));
+    // 시행일이 됐는데 포털이 아직 앞 판을 보여 주면 그날 시행된 판을 연다
+    const due = doc.upcoming.find((h) => h.date <= today);
+    if (due) {
+      const next = parse(await view(due.bookid, csrf, { oldyn: "N" }), title), rest = doc.upcoming.filter((h) => h.date > today);
+      if (next.effective === due.date) doc = { ...next, upcoming: rest };
+      else doc.warnings = [`${due.date}에 시행된 새 판(${due.label})을 열지 못해 그 앞 판을 줌. 원문 화면에서 확인할 것`];
+    }
     doc.history = doc.history.slice(0, 5);
     return { ...doc, bookid, url: PORTAL };
   });

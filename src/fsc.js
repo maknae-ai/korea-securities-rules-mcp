@@ -2,18 +2,10 @@
 // '제5-22조'처럼 장-조로 번호를 매긴 고시는 그 MCP 에서 조문 하나만 받을 수 없어 여기서 맡는다.
 import { Site } from "./http.js";
 
-const URL_ = "https://www.law.go.kr/lawmcp";
 const site = new Site("https://www.law.go.kr");
 
 async function call(name, args) {
-  const r = await fetch(URL_, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!r.ok) throw new Error(`법제처 MCP: HTTP ${r.status}`);
-  let t = await r.text();
+  let t = await site.text("/lawmcp", undefined, { json: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } } });
   if (/^(event|data):/m.test(t)) t = t.split("\n").filter((l) => l.startsWith("data:")).at(-1).slice(5);
   const j = JSON.parse(t);
   if (j.error) throw new Error(`법제처 MCP: ${j.error.message}`);
@@ -59,7 +51,7 @@ export const fetchRule = (title) =>
     if (articles.length < 20) throw new Error(`'${title}' 본문 형식이 바뀌어 조문으로 나누지 못함`);
     return {
       version: `${hit.종류} 제${hit.발령번호}호 <시행일 : ${day(hit.시행일자)}>`, effective: day(hit.시행일자), articles, annexes: [], history: [], upcoming: [],
-      warnings: [...(early ? [`오늘 시행 중인 판이 아니라 ${day(hit.시행일자)}부터 시행되는 판임. 법제처가 이 판만 내주므로, 오늘 적용되는 글은 원문 화면의 연혁에서 확인할 것`] : []), "부칙은 실려 있지 않음. 단계 적용이나 경과조치는 원문 화면에서 확인할 것"],
+      warnings: [...(early ? [`오늘 시행 중인 판이 아니라 ${day(hit.시행일자)}부터 시행되는 판임. 법제처가 이 판만 내주므로, 오늘 적용되는 글은 원문 화면의 연혁에서 확인할 것`] : []), "부칙과 별표·별지는 실려 있지 않음. 단계 적용이나 경과조치, 별표는 원문 화면에서 확인할 것"],
       url: doc.출처 ?? `https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=${hit.일련번호}`,
     };
   });

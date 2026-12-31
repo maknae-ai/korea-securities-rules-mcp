@@ -1,4 +1,4 @@
-import { FSS_TITLES, TITLES, annex, articleKey, choose, guide, issuer, pick, resolve, rule, search, setting, snippet, today, upcoming } from "./store.js";
+import { FSS_TITLES, TITLES, annex, articleKey, carries, choose, guide, issuer, pick, resolve, rule, search, setting, snippet, today, upcoming } from "./store.js";
 import PROCEDURES from "../data/procedures.json" with { type: "json" };
 
 const PAGE = 30_000; // 한 번에 주는 글자 수
@@ -9,9 +9,11 @@ const same = (a, b) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
 function header(title, doc) {
   const out = [`■ ${title} (${issuer(title)}) — ${doc.version}`, `원문: ${doc.url}`];
   if (doc.stale) out.push(`⚠ ${doc.stale}`);
+  if (issuer(title) === "금융투자협회" && !doc.effective && doc.articles.some((a) => a.where === "부칙")) out.push("⚠ 이 판의 시행일을 부칙에서 읽지 못함. 아직 시행 전일 수 있으니 부칙을 읽어 확인할 것");
   if (doc.effective > today()) out.push(`⚠ 아직 시행 전인 판임(시행일 ${doc.effective})`);
   for (const w of doc.warnings ?? []) out.push(`⚠ ${w}`);
   for (const u of doc.upcoming ?? []) out.push(`⚠ 시행 전 개정이 있음: ${u.label}`);
+  for (const x of doc.ahead ?? []) out.push(`⚠ 이 판에는 시행 전 개정이 미리 섞여 있음: ${x.label}`);
   return out;
 }
 function page(text, offset) {
@@ -19,6 +21,8 @@ function page(text, offset) {
   const cut = text.slice(offset, offset + PAGE), next = offset + cut.length;
   return next < text.length ? `${cut}\n\n… 이어서 읽으려면 offset=${next} (전체 ${text.length}자)` : cut;
 }
+
+const clip = (s) => (s.length > PAGE ? `${s.slice(0, PAGE)}\n\n⚠ 뒤가 더 있음(전체 ${s.length}자). 나머지는 원문 화면에서 볼 것` : s);
 
 export async function findRules({ query, rule: name, limit = 10 }) {
   const wait = [];
@@ -28,14 +32,17 @@ export async function findRules({ query, rule: name, limit = 10 }) {
       const { doc, why } = await guide(t);
       doc ? (titles = [...titles, t]) : wait.push(`${t}(${why.split("(")[0].split(":")[0]})`);
     }
-  const { rows, missing, failed, stale } = await search(query, titles);
+  const { rows, missing, failed, stale, early, unread } = await search(query, titles);
   const out = rows.slice(0, limit).map((r, i) => {
     const s = snippet(r.text, query);
     return `${i + 1}. ${r.title} ${r.annex ? `[${r.id}]` : r.id}${s ? `\n   ${s}` : ""}`;
   });
   if (!out.length) out.push("맞는 조문을 찾지 못함. 낱말을 줄이거나 바꿔 볼 것. 규정에 없다는 뜻은 아님.");
   else out.push("", `모두 ${rows.length}곳 중 ${Math.min(limit, rows.length)}곳. 발췌이므로 인용하기 전에 read_rule 로 전문을 읽을 것.`);
-  if (missing.length) out.push(`⚠ 어느 조문에도 없는 낱말: ${missing.join(", ")}`);
+  if (missing.length) out.push(`⚠ 찾아본 글에 없는 낱말: ${missing.join(", ")}`);
+  if (unread) out.push(`본문을 아직 열지 않아 제목만 찾아본 별표 ${unread}건이 있음. 표에 있을 만한 숫자면 read_rule 로 별표를 열어 볼 것.`);
+  const ahead = [...early].filter(([t]) => rows.slice(0, limit).some((r) => r.title === t));
+  if (ahead.length) out.push(`⚠ 아직 시행 전인 판에서 찾은 규정: ${ahead.map(([t, d]) => `${t}(${d}부터)`).join(", ")}`);
   if (wait.length) out.push(`⚠ 아직 찾아보지 못한 금융감독원 자료: ${wait.join(", ")}`);
   if (failed.length) out.push(`⚠ 받지 못해 찾아보지 않은 규정: ${failed.join(" / ")}`);
   if (stale.length) out.push(`⚠ 오늘 받지 못해 전에 받은 자료로 찾은 규정: ${stale.join(", ")}`);
@@ -77,6 +84,20 @@ function addenda(doc, hits) {
   return doc.articles.filter((a) => a.where === "부칙" && +(/(\d{4})\.\s*\d/.exec(a.id)?.[1] ?? 0) >= from && cites.test(a.text.replace(/^제\d+조\([^)]*\)/gm, "")));
 }
 
+/** 시행 전 개정이 이 별표를 바꾸는지. */
+async function annexChange(title, u, a, text) {
+  try {
+    const next = await upcoming(title, u.bookid), b = next.annexes.find((x) => x.id === a.id);
+    if (next.effective !== u.date) throw new Error("시행 전 판을 열지 못함");
+    if (!b) return `⚠ 시행 전 개정(${u.label})에는 이 별표가 없음. ${u.date}부터 없어지는지 원문 화면에서 확인할 것`;
+    const then = b.file === a.file ? text : (await annex(title, next, b)).text;
+    if (same(text, then)) return `시행 전 개정(${u.label})은 이 별표를 바꾸지 않음.`;
+    return `⚠ 시행 전 개정(${u.label})이 이 별표를 바꿈. ${u.date}부터:\n${clip(then)}`;
+  } catch (e) {
+    return `⚠ 시행 전 개정(${u.label})이 이 별표를 바꾸는지 확인하지 못함: ${e.message}`;
+  }
+}
+
 export async function readRule({ rule: name, article, offset = 0 }) {
   const title = resolve(name), doc = await rule(title), head = header(title, doc);
   if (!article) {
@@ -96,7 +117,9 @@ export async function readRule({ rule: name, article, offset = 0 }) {
     const got = await annex(title, doc, attached);
     for (const w of [got.stale, ...got.warnings].filter(Boolean)) head.push(`⚠ ${w} — 원문 첨부와 대조할 것`);
     const text = got.text.startsWith("[별표") ? got.text : `[${attached.id}] ${attached.title}\n${got.text}`;
-    return [...head, "", page(text, offset)].join("\n");
+    const out = [...head, "", page(text, offset)];
+    if (!offset) for (const u of doc.upcoming ?? []) out.push("", await annexChange(title, u, attached, got.text));
+    return out.join("\n");
   }
   const hits = pick(doc, article);
   if (!hits.length)
@@ -104,6 +127,7 @@ export async function readRule({ rule: name, article, offset = 0 }) {
       const next = await upcoming(title, u.bookid), then = pick(next, article);
       if (then.length) return [...header(title, next), "", page(then.map((x) => `${x.id}\n${x.text}`).join("\n\n"), offset)].join("\n");
     }
+  if (!hits.length && !carries(title, key)) throw new Error(`${title}의 '${article}'은(는) 이 서버에 실려 있지 않음(없다는 뜻이 아님). 원문 화면에서 볼 것: ${doc.url}`);
   if (!hits.length) throw new Error(`${title}에 '${article}'이(가) 없음. article 없이 부르면 목차를 볼 수 있음.`);
   const text = hits.map((a) => `${a.where && a.where !== "부칙" ? `(${a.where})\n` : ""}${a.id}\n${a.text}`).join("\n\n");
   // 금융투자협회 전문 파일의 경고는 뒤에 붙은 별표·별지에서 나온다
@@ -113,14 +137,25 @@ export async function readRule({ rule: name, article, offset = 0 }) {
   const add = addenda(doc, hits);
   if (add.length) out.push("", `⚠ 이 조문을 다루는 부칙이 있음. 본문의 숫자·기한이 단계적으로 적용되거나 경과조치가 있을 수 있으니 답하기 전에 article 로 읽을 것: ${add.map((a) => a.id).join(" / ")}`);
 
-  // 시행 전 개정이 이 조문을 바꾸는지 견줘 준다
-  for (const u of doc.upcoming ?? []) {
+  const show = (list) => list.map((x) => `${x.id}\n${x.text}`).join("\n\n"), sum = (list) => list.map((x) => x.id + x.text).join("");
+  for (const x of doc.ahead ?? []) {
+    try {
+      const [was, will] = (await Promise.all([x.before, x.after].map((id) => upcoming(title, id)))).map((d) => pick(d, article));
+      if (!same(sum(was), sum(will))) out.push("", `⚠ 위 글에는 ${x.date}부터 시행되는 개정(${x.label})이 미리 들어 있음. ${x.date} 전까지는 아래 글이 적용됨:`, clip(show(was)) || "(아직 없는 조문임)");
+    } catch (e) {
+      out.push("", `⚠ 시행 전 개정(${x.label})이 위 글에 미리 들어 있는지 확인하지 못함: ${e.message}`);
+    }
+  }
+  // 시행 전 개정이 이 조문을 바꾸는지 견줘 준다. 개정이 겹치면 뒤 판에 앞 개정이 섞여 있으므로 먼저 한 개정부터 바로 앞 판과 견준다
+  let prev = hits;
+  for (const u of [...(doc.upcoming ?? [])].reverse()) {
     try {
       const next = await upcoming(title, u.bookid);
       if (next.version === doc.version) throw new Error("시행 전 판을 열지 못함");
-      const then = pick(next, article), a = hits.map((x) => x.id + x.text).join(""), b = then.map((x) => x.id + x.text).join("");
-      if (same(a, b)) out.push("", `시행 전 개정(${u.label})은 이 조문을 바꾸지 않음.`);
-      else out.push("", `⚠ 시행 전 개정(${u.label})이 이 조문을 바꿈. ${u.date}부터:`, then.map((x) => `${x.id}\n${x.text}`).join("\n\n").slice(0, PAGE) || "(조문이 없어짐)");
+      const then = pick(next, article), changed = !same(sum(prev), sum(then));
+      prev = then;
+      if (!changed) out.push("", `시행 전 개정(${u.label})은 이 조문을 바꾸지 않음.`);
+      else out.push("", `⚠ 시행 전 개정(${u.label})이 이 조문을 바꿈. ${u.date}부터:`, clip(show(then)) || "(조문이 없어짐)");
       const later = then.length ? addenda(next, then).filter((x) => !add.some((y) => y.id === x.id)) : [];
       if (later.length) out.push(`⚠ 시행 전 개정의 부칙도 읽을 것: ${later.map((x) => x.id).join(" / ")}`);
     } catch (e) {

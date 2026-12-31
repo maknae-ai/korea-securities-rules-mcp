@@ -1,8 +1,9 @@
 // 개발용: node scripts/call.mjs <도구> '<JSON 입력>' … — 묶은 서버에 붙어 차례로 부르고 걸린 시간을 적는다.
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 const c = new Client({ name: "call", version: "0" });
-await c.connect(new StdioClientTransport({ command: process.execPath, args: [new URL("../dist/server.mjs", import.meta.url).pathname], env: { ...process.env } }));
+await c.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL("../dist/server.mjs", import.meta.url))], env: { ...process.env } }));
 const max = Number(process.env.MAX ?? 1500), a = process.argv.slice(2);
 if (!a.length) console.log((await c.listTools()).tools.map((t) => t.name).join(", "));
 for (let i = 0; i < a.length; i += 2) {

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parse } from "../src/krx.js";
-import { split } from "../src/kofia.js";
+import { aheadOf, effectiveOf, effects, split, versions } from "../src/kofia.js";
 import { articleKey, pick, resolve, snippet } from "../src/store.js";
 import { toText } from "../src/html.js";
 import { PROCEDURES, procedure } from "../src/tools.js";
@@ -45,9 +45,10 @@ test("거래소: 화면이 바뀌면 빈 글 대신 오류를 낸다", () => ass
 
 const law = ["제1조(목적) 가", "제2조(정의)", "제5조(먼 인용)에 따라 정한다", "제1조(목적)에 따른다", "제3조(범위) 나", "제3조의2(예외) 다",
   "부칙 <2026. 1. 1>", "시행한다", "<별표 1> <개정 2026. 1. 1>", "제재 기준", "<별표 2> <삭제 2012.1.1>", "<별지 제1호 서식>", "신청서"].join("\n");
-test("금투협: 조문·부칙·별표를 나누고 삭제된 별표를 뺀다", () => {
+test("금투협: 조문·부칙·별표를 나누고 삭제된 별표는 삭제됐다고 남긴다", () => {
   const ids = split(law).map((a) => a.id);
-  assert.ok(ids.includes("별표 1") && ids.includes("별지 1") && !ids.includes("별표 2"));
+  assert.ok(ids.includes("별표 1") && ids.includes("별지 1"));
+  assert.match(split(law).find((a) => a.id === "별표 2").text, /삭\s*제/);
   assert.equal(ids.filter((x) => x === "제1조(목적)").length, 1);
 });
 test("조문 이름을 여러 모양으로 받는다", () => {
@@ -77,4 +78,30 @@ test("협회 방화벽이 막은 글을 규정으로 읽지 않는다", async ()
   const { blocked } = await import("../src/kofia.js");
   assert.equal(blocked(Buffer.from("<h2> KOFIA web-firewall security policies that are contrary to the request / response has been blocked. </h2>")), true);
   assert.equal(blocked(Buffer.from("<html>제1조(목적)</html>")), false);
+});
+test("협회 규정의 시행일은 그 개정일의 부칙에서 읽는다", () => {
+  const a = [{ id: "부칙 (2025. 1. 2)", where: "부칙", text: "이 규정은 2025년 1월 3일부터 시행한다." }, { id: "부칙 (2026.12.29.)", where: "부칙", text: "제1조(시행일) 이 규정은 2027년 1월 1일부터 시행한다. 제2조 제3조는 2027년 4월 1일부터 시행한다." }];
+  assert.equal(effectiveOf(a, "2026-12-29"), "2027-01-01");
+  assert.equal(effectiveOf(a, "2026-10-15"), null);
+  assert.deepEqual(versions(`<select id="p_sel"><option value="9" selected="selected">\n2026-12-29\n</option><option value="7">\n2026-10-15\n</option></select>`), [{ history: "9", day: "2026-12-29" }, { history: "7", day: "2026-10-15" }]);
+});
+test("뒤에 한 개정이 먼저 시행되면, 섞여 들어온 시행 전 개정을 알린다", () => {
+  const a = [{ id: "부칙 (2026.10.15)", where: "부칙", text: "이 규정은 2027년 1월 4일부터 시행한다." }, { id: "부칙 (2026.12.29.)", where: "부칙", text: "이 규정은 2027년 1월 1일부터 시행한다." }];
+  const older = [{ history: "7", day: "2026-10-15" }, { history: "5", day: "2026-09-10" }];
+  assert.deepEqual(aheadOf(a, older, "2027-01-02").map((x) => [x.after, x.before, x.date]), [["7", "5", "2027-01-04"]]);
+  assert.deepEqual(aheadOf(a, older, "2027-01-04"), []);
+});
+test("조 번호가 건너뛰어도 뒤를 버리지 않고, 별지 속 계약서의 조와 부칙은 섞지 않는다", () => {
+  const a = split("제1조(가) 하나\n제2조(나) 둘\n제3조(다)에 따라 넷\n제3조(다) 셋\n제4조 <삭제 2020. 1. 1>\n제10조(라) 열\n제10조(라)제2항을 따른다\n제24조(마) 스물넷\n부 칙 (2026.10.15)\n이 세칙은 2027년 1월 4일부터 시행한다.\n<별지 제3호의2>\n계약서\n제1조(목적) 계약\n제50조(끝) 계약\n부 칙\n계약의 부칙\n(별표 2) <개정 2022.1.1.>\n표");
+  assert.deepEqual(a.map((x) => x.id), ["제1조(가)", "제2조(나)", "제3조(다)", "제4조", "제10조(라)", "제24조(마)", "부칙 (2026.10.15)", "별지 3의2", "별표 2"]);
+  assert.match(a[7].text, /계약의 부칙/);
+  assert.equal(articleKey("별지 제3호의2"), "별지 3의2");
+});
+test("부칙의 시행일을 여러 말투로 읽는다", () => {
+  const at = (id, text) => effects([{ id: `부칙 (${id})`, where: "부칙", text }])[0]?.from;
+  assert.equal(at("2025. 6. 12", "제1조(시행일) 이 규정은 2025년 9월 3일 이후 최초로 증권신고서를 제출하는 분부터 적용한다."), "2025-09-03");
+  assert.equal(at("2026. 7. 30", "이 규정은 7월 31일(각 국가별 시간)부터 시행한다."), "2026-07-31");
+  assert.equal(at("2026. 7. 30", "이 규정은 2027. 4. 1.부터 시행한다."), "2027-04-01");
+  assert.equal(at("2026. 7. 30", "이 규정은 개정한 날부터 시행한다."), "2026-07-30");
+  assert.equal(at("2026. 7. 30", "별도로 정한다."), undefined);
 });
