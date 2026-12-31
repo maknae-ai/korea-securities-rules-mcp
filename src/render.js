@@ -13,7 +13,15 @@ const DIR = process.env.REVIEWS_DIR || path.join(os.homedir(), "maknae-reviews")
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true }).disable("image"); // 문서를 열 때 밖에서 그림을 부르지 않게
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 /** 굵은 글씨만 있는 짧은 문단은 소제목으로 — 쪽 끝에 홀로 남지 않게 한다. */
-const blocks = (s) => md.render(s).replace(/<p><strong>([^<]{1,40})<\/strong><\/p>/g, "<h4>$1</h4>");
+const blocks = (s) => keep(cards(md.render(s).replace(/<p><strong>([^<]{1,40})<\/strong><\/p>/g, "<h4>$1</h4>")));
+/** 1,000 · 70%, · 60%가 · 사임(회사 처럼 붙어 있어야 할 자리에서 줄이 갈리지 않게 묶는다(사파리가 가른다). */
+const keep = (h) => h.replace(/>[^<]+/g, (t) => t.replace(/\d+(?:[.,]\d+)*%[,)가-힣]?|\d+(?:[.,]\d+)+[조억만]?[원주]?|[^\s(&;>]\([^\s&)]/g, "<span class=nb>$&</span>"));
+/** 칸이 넷 이상인 표는 폰 폭에 못 들어간다. 폰에서 한 줄을 카드 하나로 펴 보이게 칸마다 제목을 달아 둔다. */
+const cards = (h) => h.replace(/<table>[\s\S]*?<\/table>/g, (t) => {
+  const th = [...t.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/"/g, "&quot;"));
+  if (th.length < 4) return t;
+  return t.replace("<table>", '<table class="wide">').replace(/<tr>[\s\S]*?<\/tr>/g, (r) => { let i = 0; return r.replace(/<td/g, () => `<td data-th="${th[i++] ?? ""}"`); });
+});
 const LOGO = `<svg viewBox="110 110 292 292" width="22" height="22" aria-hidden="true">${[[168.8, 256, 239.8], [256, 217.8, 163.5], [343.2, 256, 239.8]]
   .map(([x, y, h]) => `<g transform="translate(${x} ${y}) skewX(-12)"><rect x="-27.2" y="${-h / 2}" width="54.5" height="${h}" rx="9"/></g>`).join("")}</svg>`;
 
@@ -36,8 +44,8 @@ export function toHtml(text, { summary = [], checked = "" } = {}) {
 <body><main><div class="top"><span class="logo">${LOGO}<b>maknae</b><span>규정 검토서</span></span><span class="date">RULE REVIEW — ${esc(date)}</span></div>
 <h1>${esc(title)}</h1>
 <div class="by"><span>작성 <b>AI</b></span><span>기준일 <b>${esc(date)}</b></span></div>
-${summary.length ? `<div class="sum">${summary.map((s) => `<p>${md.renderInline(s)}</p>`).join("")}</div>` : ""}
-${lead.trim() ? `<div class="lead">${md.render(lead)}</div>` : ""}${sections.join("\n")}
+${summary.length ? `<div class="sum">${keep(summary.map((s) => `<p>${md.renderInline(s)}</p>`).join(""))}</div>` : ""}
+${lead.trim() ? `<div class="lead">${blocks(lead)}</div>` : ""}${sections.join("\n")}
 ${checked ? `<p class="checked">${esc(checked)}</p>` : ""}</main>
 <button onclick="print()">PDF로 저장</button></body></html>`;
 }
