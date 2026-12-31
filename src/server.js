@@ -10,6 +10,7 @@ import { findRulings, readRuling } from "./rulings.js";
 import { ADDENDA_TOOL, LAW_TOOLS, law, readAddenda } from "./law.js";
 import { serve } from "./remote.js";
 import REVIEW from "../data/review.md";
+import CSS from "../data/review.css";
 import pkg from "../package.json" with { type: "json" };
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -21,8 +22,23 @@ const reply = (job) => async (args) => {
   }
 };
 
-/** 커넥터(--http)로 열 때는 문서를 저장하지 않고 채팅에 쓰게 한다. 배포를 금지한 금감원 자료와 회신 포털은 싣지 않는다. */
-const REMOTE_REVIEW = REVIEW.replace("아래 틀을 지켜야 save_review 가 문서로 만든다.", "아래 틀을 지킨다.").replace(/^3\. save_review 로 .*$/m, "3. 의견서 전문을 채팅에 쓴다. 문서를 만들 수 있는 환경이면 문서로 만들어 준다.");
+/** 커넥터(--http)로 열 때는 우리 쪽에 아무것도 저장하지 않고, 사용자의 클로드가 문서를 만들게 틀을 준다. 배포를 금지한 금감원 자료와 회신 포털은 싣지 않는다. */
+const PAGE_CSS = CSS.replace(/@font-face\{[\s\S]*?format\("woff2"\)\}\n?/, "").replace(/\nbutton\{[^\n]*/, "").replace(/button\{display:none\}/, "").trim();
+const PAGE = `3. 의견서를 달라고 했으면 HTML 문서 하나로 만든다. 아티팩트를 만들 수 있으면 HTML 아티팩트로, 파일을 만들 수 있으면 .html 파일로 만들고 채팅에는 결론만 두세 줄 적는다. 둘 다 못 하면 전문을 채팅에 마크다운으로 쓴다.
+   아래 틀과 CSS 를 글자 하나 바꾸지 말고 쓴다. 다른 색, 그림, 장식, 스크립트를 더하지 않는다. 절이 일곱이면 .bar 의 칸도 일곱이고, 지금 절까지 class="on" 을 단다.
+   칸이 넷 이상인 표는 class="wide" 로 하고 td 마다 data-th="그 칸의 제목" 을 단다. 1,000 이나 10.8% 같은 숫자는 줄에서 갈리지 않게 <span class="nb"> 로 묶는다.
+
+\`\`\`html
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>제목</title><style>
+${PAGE_CSS}
+</style></head><body><main>
+<div class="top"><span class="logo"><svg viewBox="110 110 292 292" width="22" height="22"><g transform="translate(168.8 256) skewX(-12)"><rect x="-27.2" y="-119.9" width="54.5" height="239.8" rx="9"/></g><g transform="translate(256 217.8) skewX(-12)"><rect x="-27.2" y="-81.75" width="54.5" height="163.5" rx="9"/></g><g transform="translate(343.2 256) skewX(-12)"><rect x="-27.2" y="-119.9" width="54.5" height="239.8" rx="9"/></g></svg><b>maknae</b><span>규정 검토서</span></span><span class="date">RULE REVIEW — 2027. 1. 1.</span></div>
+<h1>제목</h1><div class="by"><span>작성 <b>AI</b></span><span>기준일 <b>2027. 1. 1.</b></span></div>
+<div class="sum"><p>가장 중요한 결론 한 문장</p><p>둘째 결론</p></div>
+<section><header><b>1</b><small>/ 7</small><span class="bar"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></span><h2>질의의 요지</h2></header><div class="body"><p>본문</p><h3>가. 쟁점</h3><blockquote><p>"조문 그대로"</p></blockquote><table><thead><tr><th>칸</th></tr></thead><tbody><tr><td>값</td></tr></tbody></table></div></section>
+</main></body></html>
+\`\`\``;
+const REMOTE_REVIEW = REVIEW.replace("마크다운으로 쓴다. 아래 틀을 지켜야 save_review 가 문서로 만든다.", "아래 짜임으로 쓴다.").replace("맞춰 보고 저장한다", "맞춰 보고 문서로 만든다").replace(/^3\. save_review 로 .*$/m, () => PAGE);
 
 function create({ remote = false } = {}) {
   const guide = remote ? REMOTE_REVIEW : REVIEW, gate = remote ? (job) => job : afterSetup;
