@@ -1,0 +1,58 @@
+name: test
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: 규정 사이트에 붙는 시험까지
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        node: [20, 24]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node dist/server.mjs < package.json
+        shell: bash
+      - run: npm ci
+      - run: npm test
+      - run: node scripts/smoke.mjs
+  live:
+    if: inputs.live
+    strategy:
+      fail-fast: false
+      matrix:
+        fss: ["", "--fss"]
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/smoke.mjs --live ${{ matrix.fss }}
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: claude plugin validate .
+      - run: claude plugin marketplace add ./
+      - run: claude plugin install maknae-rules@maknae
+      - run: claude mcp list
