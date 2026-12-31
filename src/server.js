@@ -148,4 +148,8 @@ const port = process.argv.includes("--http") ? Number(process.argv[process.argv.
 if (port) {
   process.env.RULES_SETUP = "basic";
   serve(() => create({ remote: true }), port, editions);
+  // 자정이 지나면 첫 질문을 기다리지 않고 그날 판을 받아 둔다. 같은 날에는 받아 둔 것을 보므로 사이트를 다시 부르지 않는다
+  const warm = () => editions().catch((e) => console.error(`${new Date().toISOString()} 규정 받기: ${e.message}`));
+  warm();
+  setInterval(warm, 600_000);
 } else await create().connect(new StdioServerTransport());
