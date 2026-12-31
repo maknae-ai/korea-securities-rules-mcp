@@ -67,7 +67,7 @@ export async function setup({ choice }) {
   await choose(all);
   const got = await Promise.allSettled(TITLES.map(rule)), bad = TITLES.filter((_, i) => got[i].status === "rejected");
   const out = [`기본 규정 ${TITLES.length - bad.length}/${TITLES.length}건을 받음(${Math.max(1, Math.round((Date.now() - t0) / 1000))}초).`];
-  if (bad.length) out.push(`⚠ 받지 못한 규정: ${bad.join(", ")}. 물을 때 다시 받음`);
+  if (bad.length) out.push(`⚠ 받지 못한 규정: ${bad.join(", ")}. 물을 때 다시 받음. 까닭: ${[...new Set(got.filter((g) => g.status === "rejected").map((g) => g.reason.message))].slice(0, 4).join(" / ")}. 외국이나 회사 인터넷에서는 기관 사이트가 막혀 있을 수 있음`);
   if (all) {
     const s = await Promise.all(FSS_TITLES.map(guide)), left = FSS_TITLES.filter((_, i) => !s[i].doc);
     out.push(left.length ? `금융감독원 자료 ${left.length}건은 뒤에서 받는 중. 30초~5분 걸리며, 클로드를 닫으면 멈췄다가 다음에 이어 받음.` : `금융감독원 자료 ${FSS_TITLES.length}건도 준비됨.`);

@@ -33,8 +33,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, macos-latest]
         fss: ["", "--fss"]
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +43,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: node scripts/smoke.mjs --live ${{ matrix.fss }}
+      - run: node scripts/smoke.mjs --live --abroad ${{ matrix.fss }}
   install:
     runs-on: windows-latest
     timeout-minutes: 10
