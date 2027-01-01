@@ -5,9 +5,12 @@ import { Site } from "../src/http.js";
 
 const open = (handler) => new Promise((ok) => { const s = http.createServer(handler).listen(0, "127.0.0.1", () => ok([s, new Site(`http://127.0.0.1:${s.address().port}`, { gap: 0 })])); });
 
-test("멈춘 사이트는 한 번만 기다리고 줄 선 요청은 바로 돌려보낸다", async () => {
+test("멈춘 사이트는 한 번만 기다리고 줄 선 요청은 바로 돌려보낸다", async (t) => {
+  // 도착한 수가 아니라 부른 수를 센다: 느린 컴퓨터에서는 50ms 안에 서버까지 닿지 못할 때가 있다
   let n = 0;
-  const [s, site] = await open(() => { n++; });
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (...a) => { n++; return real(...a); });
+  const [s, site] = await open(() => {});
   const got = await Promise.allSettled(Array.from({ length: 21 }, () => site.queue(() => site.text("/", undefined, { timeout: 50 }))));
   s.closeAllConnections(), s.close();
   assert.ok(got.every((g) => g.status === "rejected"));
