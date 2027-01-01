@@ -1,13 +1,29 @@
 // 클로드의 커넥터로 붙는 원격 방식(Streamable HTTP). 묻는 내용과 넣은 글은 기록하지도 저장하지도 않는다.
+import fs from "node:fs";
 import http from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
 const MAX_BODY = 1_000_000; // 검토서 한 건을 통째로 넣어도 넉넉하다
 const MAX_ACTIVE = 40; // 한꺼번에 처리하는 요청 수. 넘으면 잠시 뒤 다시 오라고 한다
 
+/** USAGE_FILE 을 주면 날짜별로 도구를 부른 횟수(calls)와 인용 대조까지 마친 답의 수(answers)만 센다. 누가 무엇을 물었는지는 남기지 않는다. */
+export function counter(file) {
+  let days = {};
+  try { days = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* 처음 */ }
+  return (body) => {
+    const names = [body].flat().filter((m) => m?.method === "tools/call").map((m) => m.params?.name);
+    if (!names.length) return;
+    const d = (days[new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" })] ??= { calls: 0, answers: 0 });
+    d.calls += names.length;
+    d.answers += names.filter((n) => n === "check_citations").length;
+    try { fs.writeFileSync(`${file}.tmp`, JSON.stringify(days)); fs.renameSync(`${file}.tmp`, file); } catch { /* 못 세도 답은 한다 */ }
+  };
+}
+
 /** list: 규정마다 언제 것인지 적은 목록. 소개 페이지가 그대로 보여 준다. */
 export function serve(create, port, list, host = "127.0.0.1") {
   let active = 0;
+  const count = process.env.USAGE_FILE ? counter(process.env.USAGE_FILE) : null;
   const fail = (res, code, message) => {
     if (!res.headersSent) res.writeHead(code, { "Content-Type": "application/json", ...(code === 503 && { "Retry-After": "5" }) });
     res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }));
@@ -32,6 +48,7 @@ export function serve(create, port, list, host = "127.0.0.1") {
       }
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return fail(res, 400, "JSON 이 아님"); }
+      if (req.headers["cf-ray"]) count?.(body); // 바깥에서 온 것만. 이 컴퓨터에서 해 본 시험은 세지 않는다
       mcp = create();
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await mcp.connect(transport);
