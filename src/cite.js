@@ -10,7 +10,7 @@ const OTHER = new RegExp(`(?<![가-힣ㆍ·])[가-힣ㆍ·]+(?:\\s[가-힣ㆍ·]
 // 앞에 나온 규정에 이어 읽는 말: '같은 규정 시행세칙' · '시행세칙 별표 14' · '상장규정 제52조'
 const SHORT = new RegExp(`(?:같은|동|위)\\s*(?:규정\\s*시행세칙|시행세칙|세칙|규정)|(?:상장|공시|업무)규정(?:\\s*시행세칙)?${NEXT}|(?:규정\\s*시행세칙|시행세칙|세칙|규정)${NEXT}`, "g");
 const NO = "조(?:의\\s?\\d+(?!\\s*(?:년|개월|일|주|%|억|만|호|항|회|차|배)))?";
-const REF = new RegExp(`부칙(?:\\s*[<(〈][^>)〉\\n]{0,40}[>)〉]|\\s*제\\s*\\d+\\s*호)?(?:\\s*제\\s*\\d+\\s*${NO})?|제\\s*\\d+(?:-\\d+){0,2}\\s*${NO}(?:\\s*제\\s*\\d+\\s*항)?|별표\\s*\\d+(?:-\\d+)?(?:의\\s*\\d+)?|별지\\s*제?\\s*\\d+(?:-\\d+)?\\s*호?(?:\\s*의\\s*\\d+)?`, "g");
+const REF = new RegExp(`부칙(?:\\s*[<(〈][^>)〉\\n]{0,40}[>)〉]|\\s*제\\s*\\d+(?:-\\d+)?\\s*호)?(?:\\s*제\\s*\\d+\\s*${NO})?|제\\s*\\d+(?:-\\d+){0,2}\\s*${NO}(?:\\s*제\\s*\\d+\\s*항)?|별표\\s*\\d+(?:-\\d+)?(?:의\\s*\\d+)?|별지\\s*제?\\s*\\d+(?:-\\d+)?\\s*호?(?:\\s*의\\s*\\d+)?`, "g");
 const BLOCK = /^[ \t]*>[ \t]*[“"](.{10,})[”"][.\s]*$/gm; // 인용 문단 한 줄 — 안에 따옴표가 또 들 수 있다
 const QUOTE = /[“"]([^“”"\n]{10,})[”"]/g;
 const bare = (s) => s.normalize("NFKC").replace(/[ㆍ․‧・]/g, "·").replace(/[\s*_`"'“”„‘’]/g, "");
@@ -21,7 +21,7 @@ const plain = (s) => s.replace(/\[([^[\]\n]{0,500})\]\([^()\s]{0,2000}\)/g, "$1"
 
 const refKey = (s) => {
   if (!s.startsWith("부칙")) return articleKey(s);
-  const no = /제\s*(\d+)\s*호/.exec(s)?.[1], day = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(s), art = /제\s*(\d+)\s*조(?:의\s?(\d+))?/.exec(s);
+  const no = /제\s*(\d+(?:-\d+)?)\s*호/.exec(s)?.[1], day = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(s), art = /제\s*(\d+)\s*조(?:의\s?(\d+))?/.exec(s);
   return ["부칙", no ? `제${no}호` : day ? day.slice(1).map(Number).join(". ") : "", art ? `제${art[1]}조${art[2] ? `의${art[2]}` : ""}` : ""].filter(Boolean).join(" ");
 };
 /** 부칙 하나를 짚었는가(번호나 날짜). 아니면 어느 부칙인지 알 수 없다. */
@@ -84,7 +84,7 @@ export function citations(source) {
 
 function find(doc, ref) {
   if (!ref.startsWith("부칙")) return pick(doc, ref).map((x) => `${x.id}\n${x.text}`).join("\n");
-  const [, id, art] = /^부칙 (제\d+호|\d+\. \d+\. \d+)(?: (제\d+조(?:의\d+)?))?$/.exec(ref) ?? [];
+  const [, id, art] = /^부칙 (제\d+(?:-\d+)?호|\d+\. \d+\. \d+)(?: (제\d+조(?:의\d+)?))?$/.exec(ref) ?? [];
   const hits = doc.articles.filter((x) => x.where === "부칙" && (id.startsWith("제") ? x.id.includes(id) : /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(x.id)?.slice(1).map(Number).join(". ") === id));
   return hits.filter((x) => !art || new RegExp(`^\\s*${art}(?!의\\d)`, "m").test(x.text)).map((x) => `${x.id}\n${x.text}`).join("\n");
 }
