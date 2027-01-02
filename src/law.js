@@ -2,11 +2,24 @@
 import { z } from "zod";
 import { Site } from "./http.js";
 import { toText } from "./html.js";
+import SPECIAL from "../data/special.json" with { type: "json" };
 
 const site = new Site("https://www.law.go.kr");
 
+// 여럿이 한꺼번에 물어도 법제처에는 여덟 건씩만 부른다
+const LANES = 8, LINE = 80, waiting = [];
+let busy = 0;
+export async function turn(job) {
+  if (busy >= LANES) {
+    if (waiting.length >= LINE) throw new Error("지금 법제처에 묻는 사람이 많음. 1분쯤 뒤에 다시 할 것");
+    await new Promise((ok) => waiting.push(ok));
+  } else busy++;
+  try { return await job(); } finally { waiting.length ? waiting.shift()() : busy--; }
+}
+
 /** 도구 하나를 불러 받은 글. */
-export async function law(name, args) {
+export const law = (name, args) => turn(() => ask(name, args));
+async function ask(name, args) {
   let t = await site.text("/lawmcp", undefined, { json: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, timeout: 120_000 }); // 긴 글의 인용 대조는 1분 넘게 걸린다
   if (/^(event|data):/m.test(t)) t = t.split("\n").filter((l) => l.startsWith("data:")).at(-1).slice(5);
   const j = JSON.parse(t);
@@ -16,7 +29,15 @@ export async function law(name, args) {
   return text;
 }
 
-const s = (d) => z.string().describe(d), n = (d) => z.number().int().describe(d);
+/** 상법 조문을 읽으면 상장사에 따로 적용되는 특례를 함께 알린다. 상법만 보고 상장사 일을 답하지 않게. */
+export const special = (law_name, no, branch) => (law_name.replace(/\s/g, "") === "상법" && SPECIAL[`${no}${branch ? `의${branch}` : ""}`]) || [];
+export async function lawTool(name, args) {
+  const text = await law(name, args);
+  const more = name === "get_article" ? special(args.law_name, args.no, args.branch) : [];
+  return more.length ? `${text}\n\n⚠ 상장사 일이면 이 조문만으로 답하지 말 것. 상장사에 따로 적용되는 특례가 있으니 함께 읽을 것: ${more.join(" / ")}` : text;
+}
+
+const s = (d, max = 200) => z.string().max(max).describe(d), n = (d) => z.number().int().describe(d);
 const LAW = s("법령 이름(예: '자본시장과 금융투자업에 관한 법률 시행령')");
 export const LAW_TOOLS = {
   search_law_name: ["법령 이름 찾기", "법률·시행령·시행규칙을 이름이나 약칭으로 찾는다.", { query: s("법령 이름에 든 낱말") }],
@@ -26,12 +47,12 @@ export const LAW_TOOLS = {
   get_upcoming_changes: ["법령 시행 예정 개정", "공포됐지만 아직 시행되지 않은 개정과 그 내용을 준다.", { law_name: LAW }],
   search_precedent: ["판례 찾기", "판례 목록을 준다. 쟁점으로 찾을 때는 full_text=true.", { query: s("찾을 낱말").optional(), full_text: z.boolean().optional().describe("본문에서 찾기"), case_no: s("사건번호").optional(), court: s("법원 이름(예: '대법원')").optional(), display: n("결과 수").optional() }],
   get_precedent: ["판례 읽기", "판시사항, 판결요지와 판결문을 준다.", { prec_id: s("search_precedent 가 준 번호").optional(), case_no: s("사건번호").optional(), offset: n("이어 읽을 위치").optional() }],
-  verify_citations: ["법령 인용 대조", "글에 인용한 법률·시행령 조문이 실제로 있는지 원문과 대조한다. 거래소·협회 규정은 check_citations 로 본다.", { text: s("대조할 글 전체") }],
+  verify_citations: ["법령 인용 대조", "글에 인용한 법률·시행령 조문이 실제로 있는지 원문과 대조한다. 거래소·협회 규정은 check_citations 로 본다.", { text: s("대조할 글 전체", 100_000) }],
 };
 
 /** 법령 본문 화면(HTML)에서 부칙만 뽑는다. 공포된 차례대로 온다. */
 export function parseAddenda(html) {
-  const heads = [...html.matchAll(/<span class="sfon">&lt;([^<]*?제\d+호[^<]*?)&gt;<\/span>/g)];
+  const heads = [...html.matchAll(/<span class="sfon">&lt;([^<]*?제[\d-]+호[^<]*?)&gt;<\/span>/g)];
   return heads.map((m, i) => {
     const end = heads[i + 1]?.index ?? html.length, body = html.slice(m.index + m[0].length, end).split(/<a name="J\d+"|<div class="pgroup"|<div[^>]*id="(?:bylView|lsBylInfo)/)[0];
     return { title: toText(m[1]), text: toText(body.replace(/<(?:a|img|input|label)\b(?:"[^"]*"|[^">])*>/g, "")) };
@@ -45,7 +66,7 @@ async function addenda(name) {
   if (!all.length) throw new Error(`'${name}' 법령을 찾지 못함. search_law_name 으로 정식 이름을 확인할 것.`);
   const v = all.reduce((a, b) => (b.공포일자 > a.공포일자 ? b : a)); // 가장 늦게 공포된 판의 화면에 지금까지의 부칙이 모두 있다
   if (!kept.has(v.mst)) {
-    const list = parseAddenda(await site.text(`/LSW/lsInfoR.do?lsiSeq=${v.mst}&efYd=${v.ef_yd}&chrClsCd=010202&ancYnChk=0`));
+    const list = parseAddenda(await turn(() => site.text(`/LSW/lsInfoR.do?lsiSeq=${v.mst}&efYd=${v.ef_yd}&chrClsCd=010202&ancYnChk=0`)));
     if (!list.length) throw new Error("부칙을 읽지 못함. 법령정보센터에서 직접 확인하라고 알릴 것.");
     if (kept.size > 20) kept.delete(kept.keys().next().value);
     kept.set(v.mst, list);

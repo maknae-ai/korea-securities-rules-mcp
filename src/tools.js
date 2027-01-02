@@ -2,7 +2,7 @@ import { FSS_TITLES, TITLES, annex, articleKey, carries, choose, guide, issuer, 
 import PROCEDURES from "../data/procedures.json" with { type: "json" };
 
 const PAGE = 30_000; // 한 번에 주는 글자 수
-const LAW_NOTE = "법률·시행령·판례와 그 밖의 고시는 이 서버에 없음. 함께 연결된 법제처 도구(search_law_name, get_article, search_precedent 등)로 원문을 확인하고, 최근 바뀐 조문이면 read_addenda 로 부칙도 읽는다. 그 도구가 없으면 법제처 MCP(https://www.law.go.kr/lawmcp)나 국가법령정보센터에서 확인할 것.";
+const LAW_NOTE = "법률·시행령·판례와 그 밖의 고시는 이 서버에 없음. 함께 연결된 법제처 도구(search_law_name, get_article, search_precedent 등)로 원문을 확인하고, 최근 바뀐 조문이면 read_addenda 로 부칙도 읽는다. 상장사 일이면 상법만 보지 말고 자본시장법 제165조의2부터의 특례와 상법 제542조의2부터의 상장회사 특례를 함께 본다. 그 도구가 없으면 법제처 MCP(https://www.law.go.kr/lawmcp)나 국가법령정보센터에서 확인할 것.";
 const same = (a, b) => a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
 
 /** 앞쪽 규정 정보 — 판·시행일·주의. */
@@ -76,12 +76,16 @@ export async function setup({ choice }) {
   return out.join("\n");
 }
 
-/** 이 조문을 다루는 최근 3년 부칙 — 본문 숫자와 지금 적용되는 숫자가 다를 수 있다(단계 적용·경과조치). */
+/** 이 조문을 다루는 최근 부칙 — 본문 숫자와 지금 적용되는 숫자가 다를 수 있다(단계 적용·경과조치). */
 function addenda(doc, hits) {
   const no = /^제\d+(?:-\d+)?조(?:의\d+)?/.exec(hits[0].id)?.[0];
   if (!no) return [];
-  const cites = new RegExp(`(?:^|[^」\\d])${no}(?!의\\d)`), from = +today().slice(0, 4) - 3;
-  return doc.articles.filter((a) => a.where === "부칙" && +(/(\d{4})\.\s*\d/.exec(a.id)?.[1] ?? 0) >= from && cites.test(a.text.replace(/^제\d+조\([^)]*\)/gm, "")));
+  const cites = new RegExp(`(?:^|[^」\\d])${no}(?!의\\d)`), from = +today().slice(0, 4) - (issuer(doc.title ?? "") === "금융위원회" || /고시/.test(doc.version) ? 6 : 3); // 발행공시규정은 몇 해 전에 낸 사채에도 걸린다
+  // 부칙이 조문 번호를 들지 않고 '이 규정 시행 후 발행하는 …부터' 라고만 적기도 한다. 조문에 적힌 개정일로도 짝을 찾는다
+  const day = (t) => /(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/.exec(t)?.slice(1).map(Number).join("-");
+  const changed = new Set(hits.flatMap((h) => [...h.text.matchAll(/<(?:개정|신설|전문개정)[^>]*>|\[(?:전문개정|본조신설)[^\]]*\]/g)].flatMap((m) => m[0].match(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}/g) ?? [])).map(day));
+  return doc.articles.filter((a) => a.where === "부칙" && +(/(\d{4})\.\s*\d/.exec(a.id)?.[1] ?? 0) >= from
+    && (cites.test(a.text.replace(/^제\d+조\([^)]*\)/gm, "")) || (changed.has(day(a.id)) && /적용례|경과조치|적용한다/.test(a.text))));
 }
 
 /** 시행 전 개정이 이 별표를 바꾸는지. */

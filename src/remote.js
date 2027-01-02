@@ -4,6 +4,7 @@ import http from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
 const MAX_BODY = 1_000_000; // 검토서 한 건을 통째로 넣어도 넉넉하다
+const MAX_BATCH = 5; // 한 번에 묶어 보낼 수 있는 물음 수
 const MAX_ACTIVE = 40; // 한꺼번에 처리하는 요청 수. 넘으면 잠시 뒤 다시 오라고 한다
 
 /** USAGE_FILE 을 주면 날짜별로 도구를 부른 횟수(calls)와 인용 대조까지 마친 답의 수(answers)만 센다. 누가 무엇을 물었는지는 남기지 않는다. */
@@ -29,16 +30,14 @@ export function serve(create, port, list, host = "127.0.0.1") {
     res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }));
   };
   const server = http.createServer(async (req, res) => {
-    const { pathname } = new URL(req.url, "http://x");
+    const pathname = req.url.split("?")[0];
     if (pathname === "/health") return res.end("ok");
     if (pathname === "/rules") {
       try { return res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(await list())); } catch { return fail(res, 503, "규정을 받지 못함"); }
     }
     if (pathname !== "/mcp") return fail(res, 404, "없는 주소");
     if (req.method !== "POST") return fail(res, 405, "POST 만 받음");
-    if (active >= MAX_ACTIVE) return fail(res, 503, "지금 쓰는 사람이 많음. 잠시 뒤 다시 시도할 것");
-    active++;
-    let mcp;
+    let mcp, counted = false;
     try {
       const chunks = [];
       let size = 0;
@@ -48,6 +47,10 @@ export function serve(create, port, list, host = "127.0.0.1") {
       }
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return fail(res, 400, "JSON 이 아님"); }
+      if (Array.isArray(body) && body.length > MAX_BATCH) return fail(res, 413, "한 번에 너무 많이 물음");
+      // 다 받은 뒤부터 센다: 보내다 만 연결이 자리를 차지하지 못하게
+      if (active >= MAX_ACTIVE) return fail(res, 503, "지금 쓰는 사람이 많음. 잠시 뒤 다시 시도할 것");
+      active++; counted = true;
       if (req.headers["cf-ray"]) count?.(body); // 바깥에서 온 것만. 이 컴퓨터에서 해 본 시험은 세지 않는다
       mcp = create();
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -56,11 +59,12 @@ export function serve(create, port, list, host = "127.0.0.1") {
     } catch {
       fail(res, 500, "처리하지 못함");
     } finally {
-      active--;
+      if (counted) active--;
       if (mcp) res.writableEnded ? mcp.close() : res.on("close", () => mcp.close());
     }
   });
-  server.requestTimeout = 60_000;
+  server.requestTimeout = 20_000; // 보내는 데 걸리는 시간만 잰다. 답을 만드는 시간은 들지 않는다
+  server.maxConnections = 500;
   server.listen(port, host, () => console.error(`http://${host}:${port}/mcp`));
   return server;
 }

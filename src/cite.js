@@ -15,8 +15,8 @@ const BLOCK = /^[ \t]*>[ \t]*[“"](.{10,})[”"][.\s]*$/gm; // 인용 문단 �
 const QUOTE = /[“"]([^“”"\n]{10,})[”"]/g;
 const bare = (s) => s.normalize("NFKC").replace(/[ㆍ․‧・]/g, "·").replace(/[\s*_`"'“”„‘’]/g, "");
 /** 링크·굵은 글씨와, 이름과 조문 사이에 낀 '(2026. 9. 23. 시행)' 을 걷는다. */
-const plain = (s) => s.replace(/\[([^\]\n]*)\]\([^)\s]*\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/\*+/g, "")
-  .replace(/[(（][^()（）\n]*(?:시행|개정|제\s*[\d-]+\s*호)[^()（）\n]*[)）]/g, (m, at, all) => (/제\s*\d+(?:-\d+)?\s*조/.test(m) || /부칙\s*$/.test(all.slice(Math.max(0, at - 4), at)) ? m : ""))
+const plain = (s) => s.replace(/\[([^[\]\n]{0,500})\]\([^()\s]{0,2000}\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/\*+/g, "")
+  .replace(/[(（](?=[^()（）\n]{0,300}[)）])[^()（）\n]{0,300}?(?:시행|개정|제\s*[\d-]+\s*호)[^()（）\n]{0,300}[)）]/g, (m, at, all) => (/제\s*\d+(?:-\d+)?\s*조/.test(m) || /부칙\s*$/.test(all.slice(Math.max(0, at - 4), at)) ? m : ""))
   .replace(/(?<=[」률정칙령법])[(（]이하[^()（）\n]*[)）]/g, "");
 
 const refKey = (s) => {

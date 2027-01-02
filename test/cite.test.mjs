@@ -48,3 +48,11 @@ test("항 번호와, 옮긴 글 앞뒤의 조문을 함께 읽는다", () => {
   assert.equal(c.refs[0].para, 3);
   assert.deepEqual([c.quotes[0].near.ref, c.quotes[0].next.ref], ["제50조", "제51조"]);
 });
+
+test("괄호와 따옴표가 길게 이어진 글도 금방 읽는다", () => {
+  for (const s of ["[", "(", "(시행", "“", "[a](", "가 ", "상장규정 ", "법 제", "> \"", "제1조", "(가시행"]) {
+    const t = performance.now();
+    citations(s.repeat(Math.ceil(100_000 / s.length)));
+    assert.ok(performance.now() - t < 3000, `${s} ${Math.round(performance.now() - t)}ms`);
+  }
+});

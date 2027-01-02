@@ -10,3 +10,18 @@ test("법령 화면에서 부칙을 공포된 차례대로, 단추 글 없이 �
     { title: "법률 제200호, 2026. 3. 6.", text: "(다른법)\n제1조(시행일) 둘.\n제2조(경과조치) ① 셋.\n1. 넷" },
   ]);
 });
+
+test("상법 조문에는 상장사 특례를 함께 알린다", async () => {
+  const { special } = await import("../src/law.js");
+  assert.match(special("상법", 417).join(), /제165조의8/);
+  assert.match(special("상법", 340, "2").join(), /제542조의3/);
+  assert.deepEqual(special("민법", 417), []);
+});
+test("법제처는 여덟 건씩 부르고 줄이 길면 돌려보낸다", async () => {
+  const { turn } = await import("../src/law.js");
+  let now = 0, top = 0;
+  const got = await Promise.allSettled(Array.from({ length: 100 }, () => turn(async () => { top = Math.max(top, ++now); await new Promise((r) => setTimeout(r, 5)); now--; })));
+  assert.equal(top, 8);
+  assert.equal(got.filter((g) => g.status === "rejected").length, 12);
+  await turn(async () => {});
+});

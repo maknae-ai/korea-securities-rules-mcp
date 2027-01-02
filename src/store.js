@@ -141,7 +141,7 @@ export function pick(doc, article) {
 }
 
 export async function search(query, titles) {
-  const terms = [...new Set(query.split(/[\s,·]+/).map(bare).filter((t) => t.length > 1 || /\d/.test(t)))];
+  const terms = [...new Set(query.split(/[\s,·]+/).map(bare).filter((t) => t.length > 1 || /\d/.test(t)))].slice(0, 12);
   if (!terms.length) throw new Error("검색어를 두 글자 이상으로 적어 주세요");
   const failed = [], stale = [], rows = [], early = new Map();
   let unread = 0;
