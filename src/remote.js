@@ -29,7 +29,7 @@ export function serve(create, port, list, host = "127.0.0.1") {
     if (!res.headersSent) res.writeHead(code, { "Content-Type": "application/json", ...(code === 503 && { "Retry-After": "5" }) });
     res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message } }));
   };
-  const server = http.createServer(async (req, res) => {
+  const server = http.createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
     const pathname = req.url.split("?")[0];
     if (pathname === "/health") return res.end("ok");
     if (pathname === "/rules") {
@@ -64,7 +64,7 @@ export function serve(create, port, list, host = "127.0.0.1") {
     }
   });
   server.requestTimeout = 20_000; // 보내는 데 걸리는 시간만 잰다. 답을 만드는 시간은 들지 않는다
-  server.maxConnections = 500;
+  server.maxConnections = 2000;
   server.listen(port, host, () => console.error(`http://${host}:${port}/mcp`));
   return server;
 }
